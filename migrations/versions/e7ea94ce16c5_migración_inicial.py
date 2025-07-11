@@ -1,8 +1,8 @@
-"""Initial migration
+"""Migración inicial
 
-Revision ID: 9cef934677c0
+Revision ID: e7ea94ce16c5
 Revises: 
-Create Date: 2025-06-26 15:28:26.728950
+Create Date: 2025-07-08 10:29:39.579286
 
 """
 from alembic import op
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = '9cef934677c0'
+revision = 'e7ea94ce16c5'
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -37,6 +37,22 @@ def upgrade():
     sa.Column('created_at', sa.DateTime(), nullable=True),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('ruc')
+    )
+    op.create_table('empresa',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('nombre', sa.String(length=150), nullable=False),
+    sa.Column('ruc', sa.String(length=20), nullable=False),
+    sa.Column('direccion', sa.String(length=150), nullable=False),
+    sa.Column('ciudad', sa.String(length=100), nullable=False),
+    sa.Column('telefono', sa.String(length=50), nullable=False),
+    sa.Column('timbrado_numero', sa.String(length=20), nullable=False),
+    sa.Column('timbrado_vigencia_desde', sa.Date(), nullable=False),
+    sa.Column('timbrado_vigencia_hasta', sa.Date(), nullable=False),
+    sa.Column('establecimiento', sa.String(length=3), nullable=False),
+    sa.Column('punto_expedicion', sa.String(length=3), nullable=False),
+    sa.Column('moneda', sa.String(length=3), nullable=False),
+    sa.Column('fecha_creacion', sa.DateTime(), nullable=True),
+    sa.PrimaryKeyConstraint('id')
     )
     op.create_table('roles',
     sa.Column('id', sa.Integer(), nullable=False),
@@ -125,22 +141,28 @@ def upgrade():
     )
     op.create_table('sales',
     sa.Column('id', sa.Integer(), nullable=False),
-    sa.Column('invoice_number', sa.String(length=50), nullable=False),
     sa.Column('customer_id', sa.Integer(), nullable=True),
     sa.Column('user_id', sa.Integer(), nullable=True),
+    sa.Column('empresa_id', sa.Integer(), nullable=False),
     sa.Column('sale_date', sa.DateTime(), nullable=True),
     sa.Column('subtotal', sa.Numeric(precision=12, scale=2), nullable=True),
     sa.Column('iva_5', sa.Numeric(precision=12, scale=2), nullable=True),
     sa.Column('iva_10', sa.Numeric(precision=12, scale=2), nullable=True),
     sa.Column('total', sa.Numeric(precision=12, scale=2), nullable=True),
     sa.Column('payment_method', sa.String(length=20), nullable=True),
+    sa.Column('sale_condition', sa.String(length=10), nullable=True),
+    sa.Column('currency', sa.String(length=3), nullable=True),
+    sa.Column('establishment', sa.String(length=3), nullable=False),
+    sa.Column('issue_point', sa.String(length=3), nullable=False),
+    sa.Column('document_number', sa.String(length=7), nullable=False),
+    sa.Column('timbrado_numero', sa.String(length=20), nullable=False),
     sa.Column('notes', sa.Text(), nullable=True),
     sa.Column('status', sa.String(length=20), nullable=True),
     sa.Column('created_at', sa.DateTime(), nullable=True),
     sa.ForeignKeyConstraint(['customer_id'], ['customers.id'], ),
+    sa.ForeignKeyConstraint(['empresa_id'], ['empresa.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
-    sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('invoice_number')
+    sa.PrimaryKeyConstraint('id')
     )
     op.create_table('purchase_details',
     sa.Column('id', sa.Integer(), nullable=False),
@@ -180,6 +202,7 @@ def downgrade():
     op.drop_table('products')
     op.drop_table('suppliers')
     op.drop_table('roles')
+    op.drop_table('empresa')
     op.drop_table('customers')
     op.drop_table('categories')
     # ### end Alembic commands ###

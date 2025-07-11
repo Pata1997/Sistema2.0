@@ -145,11 +145,7 @@
                 <h6><i class="fas fa-chart-pie me-2"></i>Resumen por Tipo</h6>
             </div>
             <div class="card-body">
-                {% set ventas_total = movements|selectattr('reference_type', 'equalto', 'sale')|sum(attribute='amount') %}
-                {% set compras_total = movements|selectattr('reference_type', 'equalto', 'purchase')|sum(attribute='amount') %}
-                {% set manual_ingresos = movements|selectattr('reference_type', 'equalto', 'manual')|selectattr('type', 'equalto', 'ingreso')|sum(attribute='amount') %}
-                {% set manual_egresos = movements|selectattr('reference_type', 'equalto', 'manual')|selectattr('type', 'equalto', 'egreso')|sum(attribute='amount') %}
-                
+                {# Usar los totales reales pasados desde el backend #}
                 <div class="row mb-2">
                     <div class="col-8">Ventas:</div>
                     <div class="col-4 text-end text-success">{{ ventas_total|currency }}</div>
@@ -160,11 +156,11 @@
                 </div>
                 <div class="row mb-2">
                     <div class="col-8">Otros Ingresos:</div>
-                    <div class="col-4 text-end text-success">{{ manual_ingresos|currency }}</div>
+                    <div class="col-4 text-end text-success">{{ manual_ingresos|default(0)|currency }}</div>
                 </div>
                 <div class="row mb-2">
                     <div class="col-8">Otros Egresos:</div>
-                    <div class="col-4 text-end text-danger">{{ manual_egresos|currency }}</div>
+                    <div class="col-4 text-end text-danger">{{ manual_egresos|default(0)|currency }}</div>
                 </div>
             </div>
         </div>
@@ -175,9 +171,11 @@
                 <h6><i class="fas fa-bolt me-2"></i>Acciones Rápidas</h6>
             </div>
             <div class="card-body">
+                {% if not (current_user.role and current_user.role.name == 'cajero') %}
                 <a href="{{ url_for('main.sales_new') }}" class="btn btn-success w-100 mb-2">
                     <i class="fas fa-plus me-2"></i>Nueva Venta
                 </a>
+                {% endif %}
                 <a href="{{ url_for('main.purchases_new') }}" class="btn btn-primary w-100 mb-2">
                     <i class="fas fa-shopping-cart me-2"></i>Nueva Compra
                 </a>

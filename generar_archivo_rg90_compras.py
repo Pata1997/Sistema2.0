@@ -74,7 +74,8 @@ def generar_archivo_rg90_compras(periodo="062025", carpeta_salida=None):
 
     print("✅ El archivo de compras RG90 es válido.")
     print(f"✅ Archivo ZIP generado correctamente: {ruta_zip}")
-    return ruta_zip
+    # Solo devolver el nombre del archivo ZIP, no la ruta completa
+    return nombre_zip
 
 
 # Para ejecutar desde consola con contexto Flask

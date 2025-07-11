@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mb-4">
+  <a href="{{ url_for('main.orders_pending') }}" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> Volver a pendientes</a>
+</div>
+<div class="card">
+  <div class="card-header">
+    <h4>Detalle del Pedido #{{ order.id }}</h4>
+    <small>Fecha: {{ order.created_at.strftime('%d/%m/%Y %H:%M') }}</small>
+  </div>
+  <div class="card-body">
+    <p><strong>Cliente:</strong> {{ order.customer.name if order.customer else '---' }}</p>
+    <p><strong>Vendedor:</strong> {{ order.seller.first_name if order.seller else '---' }}</p>
+    <p><strong>Estado:</strong> {{ order.status }}</p>
+    <p><strong>Observaciones:</strong> {{ order.notes or '' }}</p>
+    <hr>
+    <h5>Productos</h5>
+    <div class="table-responsive">
+      <table class="table table-bordered">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Cantidad</th>
+            <th>Precio Unitario</th>
+            <th>Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for d in order.details %}
+          <tr>
+            <td>{{ d.product.name if d.product else '---' }}</td>
+            <td>{{ d.quantity }}</td>
+            <td>{{ d.unit_price | float | currency }}</td>
+            <td>{{ d.subtotal | float | currency }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="3" class="text-end">Total</th>
+            <th>{{ (order.details | map(attribute='subtotal') | sum | float) | currency }}</th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

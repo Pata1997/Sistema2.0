@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h2><i class="fas fa-concierge-bell me-2"></i>Nuevo Pedido</h2>
+  {% if current_user.role.name == 'vendedor' %}
+    <a href="{{ url_for('main.customers_new') }}" class="btn btn-primary">
+      <i class="fas fa-user-plus me-2"></i>Agregar nuevo Cliente
+    </a>
+  {% else %}
+    <a href="{{ url_for('main.orders_pending') }}" class="btn btn-secondary">
+      <i class="fas fa-list me-2"></i>Ver Pedidos Pendientes
+    </a>
+  {% endif %}
+</div>
+
+<div class="row">
+  <div class="col-md-8">
+    <div class="card">
+      <div class="card-header">
+        <h5><i class="fas fa-user-tag me-2"></i>Cliente</h5>
+      </div>
+      <div class="card-body">
+        <form id="orderForm" autocomplete="off">
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label class="form-label" for="customerRuc">Cliente (RUC)</label>
+              <input type="text" id="customerRuc" class="form-control" placeholder="Ingresar RUC completo (ej: 12345678-9)">
+              <small id="customerName" class="text-muted"></small>
+              <input type="hidden" id="customerId" name="customerId">
+              <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" value="1" id="clienteOcasional" name="clienteOcasional">
+                <label class="form-check-label" for="clienteOcasional">
+                  Cliente ocasional
+                </label>
+              </div>
+            </div>
+            <div class="col-md-6 mb-3">
+              <label class="form-label" for="notes">Observaciones</label>
+              <input type="text" id="notes" class="form-control" placeholder="Opcional" name="notes">
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mt-3">
+      <div class="card-header">
+        <h5><i class="fas fa-boxes me-2"></i>Productos</h5>
+      </div>
+      <div class="card-body">
+        <div class="row mb-3">
+          <div class="col-md-8">
+            <label class="form-label" for="productSearch">Buscar producto</label>
+            <input type="search" id="productSearch" class="form-control" placeholder="Buscar por código o nombre...">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label" for="quantity">Cantidad</label>
+            <input type="number" id="quantity" class="form-control" min="1" value="1">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">&nbsp;</label>
+            <button type="button" id="addProduct" class="btn btn-primary d-block w-100">
+              <i class="fas fa-plus"></i> Agregar
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table id="productsTable" class="table table-striped">
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Producto</th>
+                <th>Cant.</th>
+                <th>P. Unitario</th>
+                <th>IVA</th>
+                <th>Subtotal</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="productsTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="emptyProducts" class="text-center py-4 text-muted">
+          <i class="fas fa-box-open fa-2x mb-2"></i>
+          <p>No hay productos en el pedido.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="card">
+      <div class="card-header">
+        <h5><i class="fas fa-calculator me-2"></i>Totales</h5>
+      </div>
+      <div class="card-body">
+        <div class="row mb-2">
+          <div class="col-6">Subtotal:</div>
+          <div class="col-6 text-end" id="subtotalDisplay">₲ 0</div>
+        </div>
+        <div class="row mb-2">
+          <div class="col-6">IVA 5%:</div>
+          <div class="col-6 text-end" id="iva5Display">₲ 0</div>
+        </div>
+        <div class="row mb-2">
+          <div class="col-6">IVA 10%:</div>
+          <div class="col-6 text-end" id="iva10Display">₲ 0</div>
+        </div>
+        <hr>
+        <div class="row">
+          <div class="col-6"><strong>TOTAL:</strong></div>
+          <div class="col-6 text-end"><strong id="totalDisplay">₲ 0</strong></div>
+        </div>
+      </div>
+      <div class="card-footer">
+        <button type="button" id="submitOrder" class="btn btn-success w-100">
+          <i class="fas fa-paper-plane me-2"></i>Enviar Pedido
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Éxito -->
+<div class="modal fade" id="successModal" tabindex="-1" aria-labelledby="successModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="successModalLabel">Pedido Enviado</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p>El pedido se envió correctamente.</p>
+        <p>Número de pedido: <strong id="completedInvoiceNumber"></strong></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="printInvoice" class="btn btn-primary">Imprimir</button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Carga lista de productos desde backend (asegúrate que tu variable 'product_list' está definida en el backend)
+  window.products = {{ product_list|tojson }};
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pedidos_form.js') }}"></script>
+{% endblock %}

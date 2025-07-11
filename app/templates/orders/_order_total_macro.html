@@ -1,0 +1,4 @@
+{# Macro para calcular el total de un pedido #}
+{% macro order_total(order) %}
+    {{ order.details | map(attribute='subtotal') | sum | float }}
+{% endmacro %}

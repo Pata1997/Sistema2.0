@@ -97,7 +97,8 @@ def generar_archivo_rg90_ventas(periodo="062025", carpeta_salida=None):
         with ZipFile(ruta_zip, 'w') as zipf:
             zipf.write(ruta_archivo, arcname=nombre_archivo)
         print(f"✅ Archivo ZIP generado en: {ruta_zip}")
-        return ruta_zip
+        # Solo devolver el nombre del archivo ZIP, no la ruta completa
+        return nombre_zip
     else:
         print("❌ Errores encontrados en el archivo generado:")
         for err in errores:

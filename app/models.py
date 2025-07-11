@@ -178,3 +178,26 @@ class CashMovement(db.Model):
     movement_date = db.Column(db.DateTime, default=datetime.utcnow)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     user = db.relationship('User', backref='cash_movements')
+
+class Order(db.Model):
+    __tablename__ = 'orders'
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=False)
+    seller_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)  # vendedor que crea el pedido
+    status = db.Column(db.String(20), default='pending')  # estados: pending, cancelled, closed
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    customer = db.relationship('Customer', backref='orders')
+    seller = db.relationship('User', backref='orders_created')
+    details = db.relationship('OrderDetail', backref='order', lazy='dynamic', cascade='all, delete-orphan')
+
+class OrderDetail(db.Model):
+    __tablename__ = 'order_details'
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    unit_price = db.Column(db.Numeric(10, 2), nullable=False)  # precio en el momento del pedido
+    subtotal = db.Column(db.Numeric(12, 2), nullable=False)  # cantidad * unit_price
+
+    product = db.relationship('Product')

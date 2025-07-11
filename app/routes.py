@@ -2,6 +2,7 @@ import csv
 from tracemalloc import start
 from flask import Blueprint, render_template, request, redirect, send_from_directory, url_for, flash, jsonify, make_response, abort
 from flask_login import login_user, logout_user, login_required, current_user
+from functools import wraps
 import pdfkit
 from sqlalchemy import and_, func
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -22,8 +23,24 @@ from app.utils_pdf_reportes import render_pdf_template
 from generar_archivo_rg90_ventas import generar_archivo_rg90_ventas
 from generar_archivo_rg90_compras import generar_archivo_rg90_compras
 
+# Configuración global para wkhtmltopdf
+WKHTMLTOPDF_PATH = r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe"
 
 main_bp = Blueprint('main', __name__)
+
+def role_required(*roles):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not current_user.is_authenticated:
+                return abort(403)
+            if hasattr(current_user, 'role') and current_user.role and current_user.role.name.lower() == 'admin':
+                return f(*args, **kwargs)
+            if not hasattr(current_user, 'role') or not current_user.role or current_user.role.name.lower() not in [r.lower() for r in roles]:
+                return abort(403)
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
 
 @main_bp.route('/')
 def index():
@@ -251,11 +268,22 @@ def sales_new():
         if request.is_json:
             data = request.get_json()
             try:
+                print('---[BACKEND] POST /sales/new ---')
+                print('Datos recibidos:', data)
                 empresa = Empresa.query.first()
                 if not empresa:
+                    print('Error: Datos de empresa no configurados')
                     return jsonify({'error': 'Datos de empresa no configurados'}), 500
 
-                # Generar número correlativo
+                order_id = data.get('order_id')
+                if order_id:
+                    print(f'Eliminando pedido con order_id={order_id}')
+                    order = Order.query.get(order_id)
+                    if order:
+                        db.session.delete(order)
+                        db.session.commit()
+                        print('Pedido eliminado')
+
                 last_sale = Sale.query.order_by(Sale.id.desc()).first()
                 next_number = 1
                 if last_sale:
@@ -264,13 +292,13 @@ def sales_new():
                     except:
                         next_number = 1
                 document_number = f"{next_number:07d}"
+                print('Número de factura generado:', document_number)
 
-                # Crear la venta
                 sale = Sale(
                     customer_id=data.get('customer_id') or None,
                     user_id=current_user.id,
                     empresa_id=empresa.id,
-                    sale_condition='contado',  # fijo como mencionaste
+                    sale_condition='contado',
                     currency=empresa.moneda,
                     establishment=empresa.establecimiento,
                     issue_point=empresa.punto_expedicion,
@@ -280,15 +308,17 @@ def sales_new():
                     status='completed'
                 )
                 db.session.add(sale)
-                db.session.flush()  # obtener ID antes del commit
+                db.session.flush()
 
                 subtotal = Decimal('0')
                 iva_5 = Decimal('0')
                 iva_10 = Decimal('0')
 
                 for item in data.get('items', []):
+                    print('Procesando item:', item)
                     product = Product.query.get(item['product_id'])
                     if not product:
+                        print('Error: Producto no encontrado')
                         return jsonify({'error': 'Producto no encontrado'}), 400
 
                     quantity = int(item['quantity'])
@@ -314,17 +344,20 @@ def sales_new():
                         iva_10 += calculate_iva(item_subtotal, '10')
 
                 total = subtotal
+                print('Subtotal:', subtotal, 'IVA 5:', iva_5, 'IVA 10:', iva_10, 'Total:', total)
 
                 sale.subtotal = subtotal
                 sale.iva_5 = iva_5
                 sale.iva_10 = iva_10
                 sale.total = total
 
-                # Desglose de pagos
                 pagos = data.get('payment_breakdown', {})
                 efectivo = Decimal(str(pagos.get('efectivo', 0)))
                 tarjeta = Decimal(str(pagos.get('tarjeta', 0)))
                 transferencia = Decimal(str(pagos.get('transferencia', 0)))
+
+                print('Pagos recibidos:', pagos)
+                print('Efectivo:', efectivo, 'Tarjeta:', tarjeta, 'Transferencia:', transferencia)
 
                 if efectivo > 0:
                     db.session.add(CashMovement(
@@ -355,19 +388,29 @@ def sales_new():
                     ))
 
                 db.session.commit()
+                print('Movimientos de caja guardados')
+
+                movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+                print('Movimientos de caja:', [(m.type, float(m.amount)) for m in movimientos])
+                total_pagado = sum([float(m.amount) for m in movimientos])
+                print('Total pagado:', total_pagado)
+                vuelto = max(0, total_pagado - float(sale.total))
+                print('Vuelto calculado:', vuelto)
 
                 invoice_number = f"{sale.establishment}-{sale.issue_point}-{sale.document_number}"
+                print('Retornando JSON:', {'success': True, 'sale_id': sale.id, 'invoice_number': invoice_number, 'vuelto': vuelto})
 
                 return jsonify({
                     'success': True,
                     'sale_id': sale.id,
-                    'invoice_number': invoice_number
+                    'invoice_number': invoice_number,
+                    'vuelto': vuelto
                 })
 
             except Exception as e:
                 db.session.rollback()
+                print('Error al guardar la venta:', str(e))
                 return jsonify({'error': f'Error al guardar la venta: {str(e)}'}), 500
-
     # GET: cargar formulario con datos
     empresa = Empresa.query.first()
     products = Product.query.filter_by(is_active=True).all()
@@ -385,7 +428,9 @@ def sales_new():
         'sales/form.html',
         empresa=empresa,
         products=products,
-        product_list=product_list
+        product_list=product_list,
+        prefill_items=[],  # Siempre pasar lista vacía
+        prefill_customer=None  # Siempre pasar None
     )
 
 # 📄 PDF de venta
@@ -433,19 +478,8 @@ def imprimir_factura(id):
         movimientos=movimientos
     )
 
-    options = {
-        'page-width': '80mm',
-        'margin-top': '0mm',
-        'margin-bottom': '0mm',
-        'margin-left': '0mm',
-        'margin-right': '0mm',
-        'encoding': "UTF-8",
-        'enable-local-file-access': None
-    }
-
-    path_wkhtmltopdf = r"C:\Program Files\wkhtmltopdf\bin\wkhtmltopdf.exe"
-    config = pdfkit.configuration(wkhtmltopdf=path_wkhtmltopdf)
-    pdf = pdfkit.from_string(html, False, options=options, configuration=config)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
 
     response = make_response(pdf)
     response.headers['Content-Type'] = 'application/pdf'
@@ -472,21 +506,28 @@ def api_next_invoice_number():
 
     return jsonify({'invoice_number': next_invoice})
 
-# 🔍 Buscar cliente por RUC
 @main_bp.route('/api/clientes')
-def buscar_cliente_por_ruc():
+def buscar_cliente_aproximado():
+    search = request.args.get('search')
     ruc = request.args.get('ruc')
-    if not ruc:
-        return jsonify({'error': 'RUC no proporcionado'}), 400
-
-    cliente = Customer.query.filter_by(ruc=ruc).first()
-    if cliente:
-        return jsonify({
-            'id': cliente.id,
-            'name': cliente.name
-        })
+    results = []
+    if search:
+        # Búsqueda aproximada por RUC o nombre
+        query = Customer.query.filter(
+            (Customer.ruc.ilike(f"%{search}%")) | (Customer.name.ilike(f"%{search}%"))
+        ).all()
+        for cliente in query:
+            results.append({'id': cliente.id, 'name': cliente.name, 'ruc': cliente.ruc})
+        return jsonify(results)
+    elif ruc:
+        cliente = Customer.query.filter_by(ruc=ruc).first()
+        if cliente:
+            return jsonify({'id': cliente.id, 'name': cliente.name, 'ruc': cliente.ruc})
+        else:
+            return jsonify({'error': 'Cliente no encontrado'}), 404
     else:
-        return jsonify({'error': 'Cliente no encontrado'}), 404    
+        return jsonify({'error': 'Parámetro de búsqueda no proporcionado'}), 400
+
 # Purchases
 @main_bp.route('/purchases')
 @login_required
@@ -499,7 +540,9 @@ def purchases_list():
 @login_required
 def purchases_new():
     if request.method == 'POST':
-        if request.is_json:
+        if not request.is_json:
+            return jsonify({'error': 'La solicitud debe ser JSON'}), 400
+        try:
             data = request.get_json()
             purchase = Purchase(
                 invoice_number=data.get('invoice_number'),
@@ -507,65 +550,69 @@ def purchases_new():
                 user_id=current_user.id,
                 notes=data.get('notes', '')
             )
-        db.session.add(purchase)
-        db.session.flush()  # Necesario para obtener purchase.id
+            db.session.add(purchase)
+            db.session.flush()  # Necesario para obtener purchase.id
 
-        subtotal = Decimal('0')
-        iva_5 = Decimal('0')
-        iva_10 = Decimal('0')
+            subtotal = Decimal('0')
+            iva_5 = Decimal('0')
+            iva_10 = Decimal('0')
 
-        for item in data.get('items', []):
-            product = Product.query.get(item['product_id'])
-            if not product:
-                return jsonify({'error': 'Producto no encontrado'}), 400
+            for item in data.get('items', []):
+                product = Product.query.get(item['product_id'])
+                if not product:
+                    db.session.rollback()
+                    return jsonify({'error': 'Producto no encontrado'}), 400
 
-            quantity = int(item['quantity'])
-            unit_price = Decimal(str(item['unit_price']))
-            item_subtotal = quantity * unit_price
+                quantity = int(item['quantity'])
+                unit_price = Decimal(str(item['unit_price']))
+                item_subtotal = quantity * unit_price
 
-            detail = PurchaseDetail(
-                purchase_id=purchase.id,
-                product_id=product.id,
-                quantity=quantity,
-                unit_price=unit_price,
-                subtotal=item_subtotal,
-                iva_type=product.iva_type
+                detail = PurchaseDetail(
+                    purchase_id=purchase.id,
+                    product_id=product.id,
+                    quantity=quantity,
+                    unit_price=unit_price,
+                    subtotal=item_subtotal,
+                    iva_type=product.iva_type
+                )
+                db.session.add(detail)
+
+                # ✅ Actualiza el producto
+                product.stock_current += quantity
+                product.cost_price = unit_price
+
+                subtotal += item_subtotal
+                if product.iva_type == '5':
+                    iva_5 += calculate_iva(item_subtotal, '5')
+                elif product.iva_type == '10':
+                    iva_10 += calculate_iva(item_subtotal, '10')
+
+            purchase.subtotal = subtotal
+            purchase.iva_5 = iva_5
+            purchase.iva_10 = iva_10
+            purchase.total = subtotal  # El total es igual al subtotal porque el precio ya incluye IVA
+
+            # ✅ Guardar movimiento de caja
+            cash_movement = CashMovement(
+                type='egreso',
+                amount=purchase.total,
+                description=f'Compra - Factura {purchase.invoice_number}',
+                reference_type='purchase',
+                reference_id=purchase.id,
+                user_id=current_user.id
             )
-            db.session.add(detail)
 
-            # ✅ Actualiza el producto
-            product.stock_current += quantity
-            product.cost_price = unit_price
+            db.session.add(cash_movement)
+            db.session.commit()
 
-            subtotal += item_subtotal
-            if product.iva_type == '5':
-                iva_5 += calculate_iva(item_subtotal, '5')
-            elif product.iva_type == '10':
-                iva_10 += calculate_iva(item_subtotal, '10')
-
-        purchase.subtotal = subtotal
-        purchase.iva_5 = iva_5
-        purchase.iva_10 = iva_10
-        purchase.total = subtotal + iva_5 + iva_10
-
-        # ✅ Guardar movimiento de caja
-        cash_movement = CashMovement(
-            type='egreso',
-            amount=purchase.total,
-            description=f'Compra - Factura {purchase.invoice_number}',
-            reference_type='purchase',
-            reference_id=purchase.id,
-            user_id=current_user.id
-        )
-
-        db.session.add(cash_movement)
-        db.session.commit()
-
-        return jsonify({
-            'success': True,
-            'purchase_id': purchase.id,
-            'invoice_number': purchase.invoice_number
-        })
+            return jsonify({
+                'success': True,
+                'purchase_id': purchase.id,
+                'invoice_number': purchase.invoice_number
+            })
+        except Exception as err:
+            db.session.rollback()
+            return jsonify({'error': f'Error al registrar la compra: {str(err)}'}), 500
 
     form = PurchaseForm()
     products = Product.query.filter_by(is_active=True).all()
@@ -607,7 +654,31 @@ def cash_register():
         CashMovement.movement_date >= today
     ).order_by(CashMovement.movement_date.desc()).all()
 
-    total_ingresos = sum(m.amount for m in movements if m.type == 'ingreso')
+    # Calcular total de ventas del día (solo ventas completadas)
+    today_sales = Sale.query.filter(
+        Sale.sale_date >= today,
+        Sale.status == 'completed'
+    ).all()
+    ventas_total = sum(float(s.total) for s in today_sales)
+
+    # Calcular total de compras del día (solo compras completadas)
+    today_purchases = Purchase.query.filter(
+        Purchase.purchase_date >= today,
+        Purchase.status == 'completed'
+    ).all()
+    compras_total = sum(float(p.total) for p in today_purchases)
+
+    # Calcular total de vuelto entregado en ventas del día
+    total_vuelto = 0
+    for sale in today_sales:
+        movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+        total_pagado = sum([float(m.amount) for m in movimientos])
+        vuelto = max(0, total_pagado - float(sale.total))
+        total_vuelto += vuelto
+
+    # Ajustar ingresos restando el vuelto entregado (convertir total_vuelto a Decimal)
+    from decimal import Decimal
+    total_ingresos = sum(m.amount for m in movements if m.type == 'ingreso') - Decimal(str(total_vuelto))
     total_egresos = sum(m.amount for m in movements if m.type == 'egreso')
     balance = total_ingresos - total_egresos
 
@@ -631,6 +702,8 @@ def cash_register():
                            total_ingresos=total_ingresos,
                            total_egresos=total_egresos,
                            balance=balance,
+                           ventas_total=ventas_total,
+                           compras_total=compras_total,
                            form=form,
                            moment=datetime.now())
 
@@ -815,7 +888,8 @@ def export_cash_pdf():
                            balance=balance,
                            moment=datetime.now())
 
-    pdf = render_pdf_from_template(html)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
     filename = f"reporte_caja_{today.strftime('%Y%m%d')}.pdf"
     return send_file(BytesIO(pdf), download_name=filename, as_attachment=True, mimetype='application/pdf')
 
@@ -861,7 +935,7 @@ def reports_sales_period():
         'exento': total_exento
     }
 
-    return render_pdf_template(
+    html = render_template(
         'reports/pdf/ventas_periodo.html',
         sales=ventas,
         start=start,
@@ -870,6 +944,9 @@ def reports_sales_period():
         fecha_generacion=datetime.now(),
         user=current_user
     )
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='ventas_periodo.pdf')
 
 # --- RUTA: Productos más vendidos ---
 @main_bp.route('/reports/sales/top-products', methods=['GET'])
@@ -895,7 +972,7 @@ def reports_sales_top_products():
         .all()
     )
 
-    return render_pdf_template(
+    html = render_template(
         'reports/pdf/productos_mas_vendidos.html',
         productos=top_products,
         start=start,
@@ -903,6 +980,9 @@ def reports_sales_top_products():
         fecha_generacion=datetime.now(),
         user=current_user
     )
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='productos_mas_vendidos.pdf')
 
 # --- RUTA: Ventas por Cliente ---
 @main_bp.route('/reports/sales/by-client', methods=['GET'])
@@ -928,31 +1008,40 @@ def reports_sales_by_client():
 
     sales = query.all()
 
-    return render_pdf_template('reportes/ventas_cliente_pdf.html', sales=sales, start=start, end=end, detalle=detalle, user=current_user)
+    html = render_template('reportes/ventas_cliente_pdf.html', sales=sales, start=start, end=end, detalle=detalle, user=current_user)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='ventas_cliente.pdf')
 
 # --- Stock Bajo: Productos con stock_current <= stock_min ---
 @main_bp.route('/reports/inventory/low-stock', methods=['GET'])
 @login_required
 def reports_inventory_low_stock():
     productos_bajo_stock = Product.query.filter(Product.stock_current <= Product.stock_min).order_by(Product.stock_current.asc()).all()
-    return render_pdf_template(
+    html = render_template(
         'reports/pdf/low_stock_pdf.html',
         productos=productos_bajo_stock,
         fecha_generacion=datetime.now(),
         user=current_user
     )
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='stock_bajo.pdf')
 
 # --- Inventario por Categoría: Listado de productos por categoría ---
 @main_bp.route('/reports/inventory/by-category', methods=['GET'])
 @login_required
 def reports_inventory_by_category():
     categorias = Category.query.filter(Category.is_active==True).order_by(Category.name).all()
-    return render_pdf_template(
+    html = render_template(
         'reports/pdf/inventory_by_category_pdf.html',
         categorias=categorias,
         fecha_generacion=datetime.now(),
         user=current_user
     )
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='inventario_por_categoria.pdf')
 
 # --- Valorización de Stock: Valor total del inventario actual ---
 @main_bp.route('/reports/inventory/stock-valuation', methods=['GET'])
@@ -965,13 +1054,16 @@ def reports_inventory_stock_valuation():
 
     productos = Product.query.filter(Product.is_active==True).order_by(Product.name).all()
 
-    return render_pdf_template(
+    html = render_template(
         'reports/pdf/stock_valuation_pdf.html',
         productos=productos,
         total_valor=total_valor,
         fecha_generacion=datetime.now(),
         user=current_user
     )
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='valorizacion_stock.pdf')
 
 # Mostrar página principal de reportes financieros
 @main_bp.route('/reports/financial')
@@ -1007,9 +1099,8 @@ def reports_financial_cash_flow():
     rendered = render_template('reports/pdf/cash_flow_pdf.html', ingresos=ingresos, egresos=egresos, balance=balance,
                                fecha_desde=dt_desde, fecha_hasta=dt_hasta)
 
-    # Aquí usá pdfkit o wkhtmltopdf para generar el PDF (ejemplo):
-    import pdfkit
-    pdf = pdfkit.from_string(rendered, False)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(rendered, False, configuration=config)
 
     return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='flujo_de_caja.pdf')
 
@@ -1039,9 +1130,8 @@ def reports_financial_profitability():
     rendered = render_template('reports/pdf/profitability_pdf.html', ventas=ventas, compras=compras,
                                margen_bruto=margen_bruto, margen_porcentaje=margen_porcentaje,
                                fecha_desde=dt_desde, fecha_hasta=dt_hasta)
-
-    import pdfkit
-    pdf = pdfkit.from_string(rendered, False)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(rendered, False, configuration=config)
 
     return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='rentabilidad.pdf')
 
@@ -1073,133 +1163,261 @@ def reports_financial_purchases_by_supplier():
         rendered = render_template('reports/pdf/purchases_by_supplier_pdf.html',
                                    compras=compras, supplier=supplier, include_all=False)
 
-    import pdfkit
-    pdf = pdfkit.from_string(rendered, False)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(rendered, False, configuration=config)
 
     return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='compras_por_proveedor.pdf')
 
-@main_bp.route('/reports/financial')
+#----------orders-----------------
+@main_bp.route('/orders/new', methods=['GET'])
 @login_required
-def reports_financial2():
-    suppliers = Supplier.query.order_by(Supplier.name).all()
-    return render_template('reports/financial.html', suppliers=suppliers)
+@role_required('vendedor')
+def orders_new():
+    # Obtener productos activos
+    products = Product.query.filter_by(is_active=True).all()
+    product_list = [{
+        'id': p.id,
+        'code': p.code,
+        'name': p.name,
+        'sale_price': float(p.sale_price),
+        'stock_current': p.stock_current,
+        'iva_type': p.iva_type
+    } for p in products]
+    return render_template('orders/form.html', products=products, product_list=product_list)
+
+@main_bp.route('/orders/new', methods=['POST'])
+@login_required
+@role_required('vendedor')
+def create_order():
+    data = request.get_json()
+
+    items = data.get('items')
+    customer_id = data.get('customer_id')
+    cliente_ocasional = data.get('clienteOcasional')
+    if not items or len(items) == 0:
+        return jsonify({'success': False, 'error': 'No hay productos en el pedido.'}), 400
+    if not customer_id and not cliente_ocasional:
+        return jsonify({'success': False, 'error': 'Cliente requerido.'}), 400
+
+    # Si es cliente ocasional, buscar o crear el cliente ocasional
+    if cliente_ocasional:
+        from app.models import Customer
+        # Usar RUC numérico válido para RG90
+        ruc_ocacional = '44444401'
+        ocasional = Customer.query.filter_by(ruc=ruc_ocacional).first()
+        if not ocasional:
+            ocasional = Customer(name='Cliente Ocasional', ruc=ruc_ocacional)
+            db.session.add(ocasional)
+            db.session.commit()
+        customer_id = ocasional.id
+
+    # Crear el pedido en la tabla Order
+    order = Order(
+        customer_id=customer_id,
+        seller_id=current_user.id,
+        status='pending',
+        created_at=datetime.utcnow()
+    )
+    db.session.add(order)
+    db.session.flush()  # Para obtener order.id
+
+    # Agregar detalles
+    for i in items:
+        product = Product.query.get(i['product_id'])
+        if not product:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': f'Producto ID {i["product_id"]} no encontrado.'}), 404
+        quantity = i.get('quantity', 0)
+        unit_price = i.get('unit_price', 0)
+        subtotal = quantity * unit_price
+        detail = OrderDetail(
+            order_id=order.id,
+            product_id=product.id,
+            quantity=quantity,
+            unit_price=unit_price,
+            subtotal=subtotal
+        )
+        db.session.add(detail)
+
+    db.session.commit()
+    return jsonify({'success': True, 'order_id': order.id})
 
 
-#-----------RG90---------------------
-def validar_periodo(periodo):
-    import re
-    return bool(periodo and re.match(r'^\d{6}$', periodo))
 
-# ----------- Ventas RG90 -----------
+@main_bp.route('/orders/<int:order_id>/pay', methods=['POST'])
+@login_required
+@role_required('cajero')
+def pay_order(order_id):
+    data = request.get_json()
+    sale = Sale.query.get_or_404(order_id)
+
+    if sale.status != 'pending':
+        return jsonify({'success': False, 'error': 'El pedido ya fue cobrado o no está pendiente.'}), 400
+
+    # Validar pagos
+    payments = data.get('payment_breakdown', {})
+    efectivo = float(payments.get('efectivo', 0))
+    tarjeta = float(payments.get('tarjeta', 0))
+    total_pagado = efectivo + tarjeta
+
+    # Calcular totales de la venta
+    total_venta = sale.total or 0
+    if total_pagado < total_venta:
+        return jsonify({'success': False, 'error': 'El pago total no cubre el monto de la venta.'}), 400
+
+    # Actualizar estado a completado
+    sale.status = 'completed'
+    sale.sale_date = datetime.now()
+
+    # Guardar movimientos de caja si es efectivo o tarjeta (ejemplo simple)
+    if efectivo > 0:
+        ingreso_efectivo = CashMovement(
+            movement_date=datetime.now(),
+            type='ingreso',
+            description=f'Pago efectivo - Venta {sale.id}',
+            amount=efectivo,
+            user_id=current_user.id,
+            reference_type='sale',
+            reference_id=sale.id
+        )
+        db.session.add(ingreso_efectivo)
+    if tarjeta > 0:
+        ingreso_tarjeta = CashMovement(
+            movement_date=datetime.now(),
+            type='ingreso',
+            description=f'Pago tarjeta - Venta {sale.id}',
+            amount=tarjeta,
+            user_id=current_user.id,
+            reference_type='sale',
+            reference_id=sale.id
+        )
+        db.session.add(ingreso_tarjeta)
+    db.session.commit()
+
+    # Calcular vuelto REAL desde movimientos de caja (igual que imprimir.html)
+    movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+    total_pagado = sum([float(m.amount) for m in movimientos])
+    vuelto = max(0, total_pagado - float(sale.total))
+
+    return jsonify({'success': True, 'sale_id': sale.id, 'invoice_number': sale.invoice_number or '', 'vuelto': vuelto})
+
+@main_bp.route('/orders/pending')
+@login_required
+@role_required('cajero')
+def orders_pending():
+    # Listar pedidos pendientes para el cajero, ordenados por fecha descendente
+    pending_orders = Order.query.filter_by(status='pending').order_by(Order.created_at.desc()).all()
+    return render_template('orders/pending.html', orders=pending_orders)
+
+@main_bp.route('/orders/<int:order_id>/detail')
+@login_required
+@role_required('cajero')
+def order_detail(order_id):
+    order = Order.query.get_or_404(order_id)
+    return render_template('orders/detail.html', order=order)
+
+@main_bp.route('/orders/<int:order_id>/delete', methods=['POST'])
+@login_required
+@role_required('cajero')
+def order_delete(order_id):
+    order = Order.query.get_or_404(order_id)
+    db.session.delete(order)
+    db.session.commit()
+    flash('Pedido eliminado correctamente.', 'success')
+    return redirect(url_for('main.orders_pending'))
+
+@main_bp.route('/orders/<int:order_id>/charge', methods=['GET'])
+@login_required
+@role_required('cajero')
+def order_charge(order_id):
+    order = Order.query.get_or_404(order_id)
+    customer = order.customer
+    # Preparar datos del cliente
+    prefill_customer = {
+        'id': customer.id,
+        'name': customer.name,
+        'ruc': customer.ruc
+    } if customer else None
+    # Preparar productos del pedido
+    prefill_items = []
+    for detail in order.details:
+        product = detail.product
+        prefill_items.append({
+            'product_id': product.id,
+            'code': product.code,
+            'name': product.name,
+            'quantity': detail.quantity,
+            'unit_price': float(detail.unit_price),
+            'iva_type': product.iva_type
+        })
+    # Obtener productos activos para el formulario de ventas
+    products = Product.query.filter_by(is_active=True).all()
+    product_list = [{
+        'id': p.id,
+        'code': p.code,
+        'name': p.name,
+        'sale_price': float(p.sale_price),
+        'stock_current': p.stock_current,
+        'iva_type': p.iva_type
+    } for p in products]
+    empresa = Empresa.query.first()
+    return render_template(
+        'sales/form.html',
+        empresa=empresa,
+        products=products,
+        product_list=product_list,
+        prefill_items=prefill_items,
+        prefill_customer=prefill_customer,
+        order_id=order_id  # <-- Asegura que order_id esté en el contexto
+    )
+
+@main_bp.route('/test')
+def test():
+    return "Ruta test OK"
+
+# Ruta temporal para actualizar el RUC del cliente ocasional
+@main_bp.route('/admin/fix_ruc_ocasional')
+@login_required
+def fix_ruc_ocasional():
+    if not current_user.role or current_user.role.name != 'admin':
+        return "Acceso denegado", 403
+    from app.models import Customer
+    count = Customer.query.filter_by(ruc='OCASIONAL').update({Customer.ruc: '44444401'})
+    db.session.commit()
+    return f"Clientes actualizados: {count}", 200
+
 @main_bp.route('/rg90/ventas', methods=['POST'])
 @login_required
-def rg90_ventas_ajax():
-    periodo = request.form.get('periodo')
-    if not validar_periodo(periodo):
-        return jsonify({"ok": False, "errores": ["Período inválido, debe ser MMYYYY"]})
-
+def rg90_ventas():
     try:
-        ruta_zip = generar_archivo_rg90_ventas(periodo=periodo)
-        ruta_csv = ruta_zip.replace('.zip', '.csv')
+        periodo = request.form.get('periodo')
+        if not periodo or not periodo.isdigit() or len(periodo) != 6:
+            return jsonify({'ok': False, 'errores': ['Período inválido']}), 400
+        archivo = generar_archivo_rg90_ventas(periodo)
+        if not archivo:
+            return jsonify({'ok': False, 'errores': ['No se pudo generar el archivo']}), 500
+        return jsonify({'ok': True, 'archivo': archivo})
+    except Exception as err:
+        return jsonify({'ok': False, 'errores': [f'Error interno: {str(err)}']}), 500
 
-        errores = []
-        if not os.path.exists(ruta_csv):
-            return jsonify({"ok": False, "errores": ["Archivo CSV no encontrado después de generar."]})
-
-        with open(ruta_csv, encoding='utf-8') as f:
-            reader = csv.reader(f, delimiter=';')
-            for i, linea in enumerate(reader, start=1):
-                errores.extend(validar_lineav(linea, i))
-
-        if errores:
-            return jsonify({"ok": False, "errores": errores})
-
-        nombre_zip = os.path.basename(ruta_zip)
-        return jsonify({"ok": True, "archivo": nombre_zip})
-
-    except Exception as e:
-        return jsonify({"ok": False, "errores": [str(e)]})
-
-# ----------- Compras RG90 -----------
 @main_bp.route('/rg90/compras', methods=['POST'])
 @login_required
-def rg90_compras_ajax():
-    periodo = request.form.get('periodo')
-    if not validar_periodo(periodo):
-        return jsonify({"ok": False, "errores": ["Período inválido, debe ser MMYYYY"]})
-
+def rg90_compras():
     try:
-        ruta_zip = generar_archivo_rg90_compras(periodo=periodo)
-        ruta_csv = ruta_zip.replace('.zip', '.csv')
-
-        errores = []
-        if not os.path.exists(ruta_csv):
-            return jsonify({"ok": False, "errores": ["Archivo CSV no encontrado después de generar."]})
-
-        with open(ruta_csv, encoding='utf-8') as f:
-            reader = csv.reader(f, delimiter=';')
-            for i, linea in enumerate(reader, start=1):
-                errores.extend(validar_linea(linea, i))
-
-        if errores:
-            return jsonify({"ok": False, "errores": errores})
-
-        nombre_zip = os.path.basename(ruta_zip)
-        return jsonify({"ok": True, "archivo": nombre_zip})
-
-    except Exception as e:
-        return jsonify({"ok": False, "errores": [str(e)]})
-
-# ----------- Descargar ZIP -----------
+        periodo = request.form.get('periodo')
+        if not periodo or not periodo.isdigit() or len(periodo) != 6:
+            return jsonify({'ok': False, 'errores': ['Período inválido']}), 400
+        archivo = generar_archivo_rg90_compras(periodo)
+        if not archivo:
+            return jsonify({'ok': False, 'errores': ['No se pudo generar el archivo']}), 500
+        return jsonify({'ok': True, 'archivo': archivo})
+    except Exception as err:
+        return jsonify({'ok': False, 'errores': [f'Error interno: {str(err)}']}), 500
 
 @main_bp.route('/rg90/download/<filename>')
 @login_required
 def rg90_download(filename):
+    import os
+    from flask import current_app
     carpeta = os.path.join(current_app.root_path, 'static', 'rg90')
-    ruta_archivo = os.path.join(carpeta, filename)
-
-    if not os.path.exists(ruta_archivo):
-        return "Archivo no encontrado", 404
-
     return send_from_directory(carpeta, filename, as_attachment=True)
-
-
-#------------Users-------------------
-@main_bp.route('/admin/users/<int:id>/edit', methods=['GET', 'POST'])
-@login_required
-def admin_users_edit(id):
-    user = User.query.get_or_404(id)
-    form = UserForm(obj=user)
-    if request.method == 'POST' and form.validate_on_submit():
-        user.username = form.username.data
-        user.email = form.email.data
-        user.first_name = form.first_name.data
-        user.last_name = form.last_name.data
-        user.role_id = form.role_id.data
-        user.is_active = form.is_active.data
-        if form.password.data:
-            user.set_password(form.password.data)
-        db.session.commit()
-        flash('Usuario actualizado correctamente', 'success')
-        return redirect(url_for('main.admin_users'))
-    return render_template('admin/user_form.html', form=form, title='Editar Usuario')
-
-@main_bp.route('/admin/users/new', methods=['GET', 'POST'])
-@login_required
-def admin_users_new():
-    form = UserForm()
-    if request.method == 'POST' and form.validate_on_submit():
-        user = User(
-            username=form.username.data,
-            email=form.email.data,
-            first_name=form.first_name.data,
-            last_name=form.last_name.data,
-            role_id=form.role_id.data,
-            is_active=form.is_active.data
-        )
-        user.set_password(form.password.data)
-        db.session.add(user)
-        db.session.commit()
-        flash('Usuario creado correctamente', 'success')
-        return redirect(url_for('main.admin_users'))
-    return render_template('admin/user_form.html', form=form, title='Nuevo Usuario')

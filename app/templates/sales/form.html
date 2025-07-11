@@ -48,6 +48,8 @@
                         <label class="form-label">Observaciones</label>
                         <input type="text" id="notes" class="form-control" placeholder="Observaciones opcionales">
                     </div>
+
+                    <input type="hidden" id="orderId" value="{{ order_id|default('') }}">
                 </form>
             </div>
         </div>
@@ -131,6 +133,7 @@
         </div>
 
         <div class="card mt-3">
+            {% if not (current_user.role and current_user.role.name == 'cajero') %}
             <div class="card-header">
                 <h6><i class="fas fa-bolt me-2"></i>Acciones Rápidas</h6>
             </div>
@@ -142,6 +145,7 @@
                     <i class="fas fa-box me-2"></i>Nuevo Producto
                 </a>
             </div>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -159,8 +163,7 @@
                 <p hidden id="completedSaleId"></p> <!-- ID para imprimir -->
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="location.reload()">Nueva Venta</button>
-                <button type="button" class="btn btn-primary" id="printInvoice">Ver Factura PDF</button>
+                <a href="{{ url_for('main.orders_pending') }}" class="btn btn-secondary">Pedidos Pendientes</a>
                 <a href="{{ url_for('main.sales_list') }}" class="btn btn-success">Ver Ventas</a>
             </div>
         </div>
@@ -169,6 +172,10 @@
 
 <script>
   window.products = {{ product_list|tojson }};
+  // Precarga de datos si existen (desde pedido)
+  window.prefill_items = {{ prefill_items|tojson|default('null') }};
+  window.prefill_customer = {{ prefill_customer|tojson|default('null') }};
+  window.order_id = {{ order_id|tojson|default('null') }};
 </script>
 {% endblock %}
 

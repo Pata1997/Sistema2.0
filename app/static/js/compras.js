@@ -21,7 +21,8 @@ function initializePurchaseForm() {
             else if (p.iva === '10') iva10 += p.subtotal / 11;
         });
 
-        const total = subtotal + iva5 + iva10;
+        // El total es igual al subtotal porque el precio ya incluye IVA
+        const total = subtotal;
 
         document.getElementById('subtotalDisplay').textContent = formatPYG(subtotal);
         document.getElementById('iva5Display').textContent = formatPYG(Math.round(iva5));

@@ -36,23 +36,23 @@
             </tr>
         </thead>
         <tbody>
-            {% for purchase, supplier in compras if include_all %}
-                {% for detail in purchase.details %}
-                <tr>
-                    <td>{{ supplier.name }}</td>
-                    <td>{{ supplier.ruc }}</td>
-                    <td>{{ supplier.phone or 'N/A' }}</td>
-                    <td>{{ purchase.invoice_number }}</td>
-                    <td>{{ purchase.purchase_date.strftime('%d/%m/%Y') }}</td>
-                    <td>{{ detail.product.name }}</td>
-                    <td>{{ detail.quantity }}</td>
-                    <td class="right">{{ detail.unit_price | guaranies }}</td>
-                    <td class="right">{{ detail.subtotal | guaranies }}</td>
-                </tr>
+            {% if include_all %}
+                {% for purchase, supplier in compras %}
+                    {% for detail in purchase.details %}
+                    <tr>
+                        <td>{{ supplier.name }}</td>
+                        <td>{{ supplier.ruc }}</td>
+                        <td>{{ supplier.phone or 'N/A' }}</td>
+                        <td>{{ purchase.invoice_number }}</td>
+                        <td>{{ purchase.purchase_date.strftime('%d/%m/%Y') }}</td>
+                        <td>{{ detail.product.name }}</td>
+                        <td>{{ detail.quantity }}</td>
+                        <td class="right">{{ detail.unit_price | guaranies }}</td>
+                        <td class="right">{{ detail.subtotal | guaranies }}</td>
+                    </tr>
+                    {% endfor %}
                 {% endfor %}
-            {% endfor %}
-
-            {% if not include_all %}
+            {% else %}
                 {% for purchase in compras %}
                     {% for detail in purchase.details %}
                     <tr>

@@ -25,7 +25,7 @@ def create_app():
     app.config["WTF_CSRF_TIME_LIMIT"] = None
     app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
         "DATABASE_URL",
-        "postgresql+psycopg2://postgres:123456@localhost/ferreteria_db"
+        "postgresql+psycopg2://postgres:123456@localhost/ferreteria_db2"
     )
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {

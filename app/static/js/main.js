@@ -15,11 +15,8 @@ function formatCurrency(amount) {
 
 function calculateIVA(amount, ivaType) {
     amount = parseFloat(amount);
-    if (ivaType === '10') {
-        return amount * 0.10;
-    } else if (ivaType === '5') {
-        return amount * 0.05;
-    }
+    if (ivaType === '10') return amount * 0.10;
+    if (ivaType === '5') return amount * 0.05;
     return 0;
 }
 
@@ -234,8 +231,15 @@ function completeSale() {
                 document.getElementById('printInvoice').onclick = () => {
                     window.open(`/sales/${data.sale_id}/pdf`, '_blank');
                 };
-                const modal = new bootstrap.Modal(document.getElementById('successModal'));
-                modal.show();
+
+                const successModalEl = document.getElementById('successModal');
+                if (successModalEl) {
+                    const modal = new bootstrap.Modal(successModalEl);
+                    modal.show();
+                } else {
+                    console.warn('Modal "successModal" no encontrado en el DOM');
+                }
+
                 salesItems = [];
                 updateSalesTable();
                 updateSalesTotals();
@@ -249,23 +253,20 @@ function completeSale() {
             showAlert('Error de conexión', 'danger');
         });
 }
+
+// Funciones generales
 function initializeKeyboardShortcuts() {
     document.addEventListener('keydown', function (e) {
-        // Ctrl/Cmd + S para guardar
         if ((e.ctrlKey || e.metaKey) && e.key === 's') {
             e.preventDefault();
             const saveBtn = document.querySelector('button[type="submit"]');
             if (saveBtn) saveBtn.click();
         }
-
-        // Ctrl/Cmd + N para nuevo
         if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
             e.preventDefault();
             const newBtn = document.querySelector('a[href*="/new"]');
             if (newBtn) window.location.href = newBtn.href;
         }
-
-        // Escape para cerrar modales
         if (e.key === 'Escape') {
             const modals = document.querySelectorAll('.modal.show');
             modals.forEach(modal => {
@@ -275,36 +276,21 @@ function initializeKeyboardShortcuts() {
         }
     });
 }
+
 function initializeTableSorting() {
     document.querySelectorAll('th[data-sort]').forEach(th => {
         th.style.cursor = 'pointer';
         th.addEventListener('click', function () {
-            const table = this.closest('table');
             const column = this.dataset.sort;
             const order = this.dataset.order === 'asc' ? 'desc' : 'asc';
-            const url = new URL(window.location);
+            const url = new URL(window.location.href);
             url.searchParams.set('sort', column);
             url.searchParams.set('order', order);
             window.location.href = url.toString();
         });
     });
 }
-function initializeSearch() {
-    const searchInputs = document.querySelectorAll('input[type="search"]');
-    searchInputs.forEach(input => {
-        let timeout;
-        input.addEventListener('input', function () {
-            clearTimeout(timeout);
-            timeout = setTimeout(() => {
-                const form = this.closest('form');
-                if (form) {
-                    form.submit();
-                }
-            }, 300);
-        });
-    });
-}
-// BÚSQUEDA AUTOMÁTICA EN FORMULARIOS
+
 function initializeSearch() {
     const searchInputs = document.querySelectorAll('input[type="search"]');
     searchInputs.forEach(input => {
@@ -319,23 +305,6 @@ function initializeSearch() {
     });
 }
 
-// ORDENAMIENTO DE TABLAS
-function initializeTableSorting() {
-    document.querySelectorAll('th[data-sort]').forEach(th => {
-        th.style.cursor = 'pointer';
-        th.addEventListener('click', function () {
-            const table = this.closest('table');
-            const column = this.dataset.sort;
-            const order = this.dataset.order === 'asc' ? 'desc' : 'asc';
-            const url = new URL(window.location.href);
-            url.searchParams.set('sort', column);
-            url.searchParams.set('order', order);
-            window.location.href = url.toString();
-        });
-    });
-}
-
-// AUTOGUARDADO DE FORMULARIOS
 function initializeAutoSave() {
     const forms = document.querySelectorAll('form[data-autosave]');
     forms.forEach(form => {
@@ -357,33 +326,6 @@ function initializeAutoSave() {
     });
 }
 
-// ATAJOS DE TECLADO
-function initializeKeyboardShortcuts() {
-    document.addEventListener('keydown', function (e) {
-        // Ctrl/Cmd + S para guardar
-        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-            e.preventDefault();
-            const saveBtn = document.querySelector('button[type="submit"]');
-            if (saveBtn) saveBtn.click();
-        }
-        // Ctrl/Cmd + N para nuevo
-        if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
-            e.preventDefault();
-            const newBtn = document.querySelector('a[href*="/new"]');
-            if (newBtn) window.location.href = newBtn.href;
-        }
-        // Escape para cerrar modales
-        if (e.key === 'Escape') {
-            const modals = document.querySelectorAll('.modal.show');
-            modals.forEach(modal => {
-                const bsModal = bootstrap.Modal.getInstance(modal);
-                if (bsModal) bsModal.hide();
-            });
-        }
-    });
-}
-
-
 // Inicialización general
 document.addEventListener('DOMContentLoaded', function () {
     const currentPage = window.location.pathname;
@@ -391,11 +333,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (currentPage.includes('/sales/new') && document.getElementById('salesForm')) {
         initializeSaleForm();
     }
-
-    // Aquí podés agregar también initializePurchaseForm si lo necesitás
-    // if (currentPage.includes('/purchases/new') && document.getElementById('purchaseForm')) {
-    //     initializePurchaseForm();
-    // }
 
     initializeKeyboardShortcuts();
     initializeTableSorting();
@@ -412,8 +349,8 @@ document.addEventListener('DOMContentLoaded', function () {
     if (mainContent) mainContent.classList.add('fade-in');
 });
 
-// Global error handler
+// Global error handler mejorado
 window.addEventListener('error', function (e) {
-    console.error('Global error:', e.error);
+    console.error('Global error:', e.message, 'at', e.filename + ':' + e.lineno);
     showAlert('Se produjo un error inesperado. Por favor, recargue la página.', 'danger');
 });

@@ -84,4 +84,50 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // --- Buscador dinámico de proveedor para Reporte Compras por Proveedor ---
+    const supplierSearchReport = document.getElementById('supplierSearchReport');
+    const supplierResultsReport = document.getElementById('supplierResultsReport');
+    const supplierIdReport = document.getElementById('supplierIdReport');
+    const allSuppliersCheckbox = document.getElementById('allSuppliers');
+
+    if (supplierSearchReport) {
+        supplierSearchReport.addEventListener('input', async function () {
+            const term = this.value.trim();
+            if (term.length < 2) {
+                supplierResultsReport.innerHTML = '';
+                supplierIdReport.value = '';
+                return;
+            }
+            try {
+                const res = await fetch(`/api/suppliers/search?q=${encodeURIComponent(term)}`);
+                const data = await res.json();
+                supplierResultsReport.innerHTML = '';
+                data.forEach(supplier => {
+                    const li = document.createElement('li');
+                    li.className = 'list-group-item list-group-item-action';
+                    li.textContent = `${supplier.name} (${supplier.ruc})`;
+                    li.addEventListener('click', () => {
+                        supplierSearchReport.value = supplier.name;
+                        supplierIdReport.value = supplier.id;
+                        supplierResultsReport.innerHTML = '';
+                        allSuppliersCheckbox.checked = false;
+                    });
+                    supplierResultsReport.appendChild(li);
+                });
+            } catch (error) {
+                console.error('Error buscando proveedores:', error);
+            }
+        });
+        // Limpiar selección si se marca "Incluir todos"
+        if (allSuppliersCheckbox) {
+            allSuppliersCheckbox.addEventListener('change', function () {
+                if (this.checked) {
+                    supplierSearchReport.value = '';
+                    supplierIdReport.value = '';
+                    supplierResultsReport.innerHTML = '';
+                }
+            });
+        }
+    }
+
 });

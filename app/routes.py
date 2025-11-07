@@ -60,6 +60,17 @@ def login():
             login_user(user)
             next_page = request.args.get('next')
             flash(f'Bienvenido, {user.first_name}!', 'success')
+            # Si el usuario es cajero y no tiene caja abierta, redirigir a apertura de caja
+            print(f"[DEBUG] Usuario logueado: {user.username}, rol: {user.role.name if user.role else 'Sin rol'}")
+            if user.role and user.role.name == 'cajero':
+                from app.models import CashSession
+                session = CashSession.query.filter_by(user_id=user.id, status='open').first()
+                print(f"[DEBUG] Caja abierta encontrada para cajero: {session}")
+                if not session:
+                    print("[DEBUG] Redirigiendo a apertura de caja")
+                    return redirect(url_for('box.open_cash'))
+                else:
+                    print("[DEBUG] Ya tiene caja abierta, va al dashboard")
             return redirect(next_page) if next_page else redirect(url_for('main.dashboard'))
         else:
             flash('Usuario o contraseña incorrectos', 'error')
@@ -75,7 +86,8 @@ def logout():
 @main_bp.route('/dashboard')
 @login_required
 def dashboard():
-    today = datetime.now().date()
+    # Use UTC date to match other cash routes and avoid timezone inconsistencies
+    today = datetime.utcnow().date()
     today_sales = Sale.query.filter(
         Sale.sale_date >= today,
         Sale.status == 'completed'
@@ -351,51 +363,84 @@ def sales_new():
                 sale.iva_10 = iva_10
                 sale.total = total
 
-                pagos = data.get('payment_breakdown', {})
-                efectivo = Decimal(str(pagos.get('efectivo', 0)))
-                tarjeta = Decimal(str(pagos.get('tarjeta', 0)))
-                transferencia = Decimal(str(pagos.get('transferencia', 0)))
+                # Registrar movimientos de caja según el desglose de pagos (efectivo/tarjeta/transferencia)
+                cash_session = CashSession.query.filter_by(user_id=current_user.id, status='open').order_by(CashSession.opening_time.desc()).first()
+                cash_session_id = cash_session.id if cash_session else None
 
-                print('Pagos recibidos:', pagos)
-                print('Efectivo:', efectivo, 'Tarjeta:', tarjeta, 'Transferencia:', transferencia)
+                pagos = data.get('payment_breakdown', {}) or {}
+                efectivo = float(pagos.get('efectivo', 0))
+                tarjeta = float(pagos.get('tarjeta', 0))
+                transferencia = float(pagos.get('transferencia', 0))
 
+                # Guardar método(s) de pago en el registro de la venta para referencia
+                paid_methods = []
+                if efectivo > 0:
+                    paid_methods.append('efectivo')
+                if tarjeta > 0:
+                    paid_methods.append('tarjeta')
+                if transferencia > 0:
+                    paid_methods.append('transferencia')
+                sale.payment_method = ','.join(paid_methods) if paid_methods else 'efectivo'
+
+                # Registrar movimientos por cada método de pago (auxiliares, no afectan caja) para poder calcular 'vuelto' en la factura
                 if efectivo > 0:
                     db.session.add(CashMovement(
                         type='ingreso',
                         amount=efectivo,
-                        description=f'Venta en efectivo - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
+                        payment_method='efectivo',
+                        cash_chica=False,
+                        description=f'Pago efectivo - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
                         reference_type='sale',
                         reference_id=sale.id,
-                        user_id=current_user.id
+                        user_id=current_user.id,
+                        cash_session_id=cash_session_id
                     ))
                 if tarjeta > 0:
                     db.session.add(CashMovement(
                         type='ingreso',
                         amount=tarjeta,
-                        description=f'Venta con tarjeta - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
+                        payment_method='tarjeta',
+                        cash_chica=False,
+                        description=f'Pago tarjeta - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
                         reference_type='sale',
                         reference_id=sale.id,
-                        user_id=current_user.id
+                        user_id=current_user.id,
+                        cash_session_id=cash_session_id
                     ))
                 if transferencia > 0:
                     db.session.add(CashMovement(
                         type='ingreso',
                         amount=transferencia,
-                        description=f'Venta por transferencia - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
+                        payment_method='transferencia',
+                        cash_chica=False,
+                        description=f'Pago transferencia - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
                         reference_type='sale',
                         reference_id=sale.id,
-                        user_id=current_user.id
+                        user_id=current_user.id,
+                        cash_session_id=cash_session_id
                     ))
 
+                # Registrar un único movimiento de ingreso por el TOTAL de la venta (afecta caja)
+                db.session.add(CashMovement(
+                    type='ingreso',
+                    amount=total,
+                    payment_method='venta',
+                    cash_chica=True,
+                    description=f'Venta - Factura {sale.establishment}-{sale.issue_point}-{sale.document_number}',
+                    reference_type='sale',
+                    reference_id=sale.id,
+                    user_id=current_user.id,
+                    cash_session_id=cash_session_id
+                ))
+
+                # Calcular el vuelto REAL usando los datos de pago recibidos
+                total_pagado = efectivo + tarjeta + transferencia
+                vuelto = max(0, total_pagado - float(sale.total))
+
+                # No registrar movimiento de egreso por 'vuelto' (no deseado por el usuario)
+                # Seguimos calculando el 'vuelto' y lo devolvemos en la respuesta, pero no lo persistimos
                 db.session.commit()
                 print('Movimientos de caja guardados')
-
-                movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
-                print('Movimientos de caja:', [(m.type, float(m.amount)) for m in movimientos])
-                total_pagado = sum([float(m.amount) for m in movimientos])
-                print('Total pagado:', total_pagado)
-                vuelto = max(0, total_pagado - float(sale.total))
-                print('Vuelto calculado:', vuelto)
 
                 invoice_number = f"{sale.establishment}-{sale.issue_point}-{sale.document_number}"
                 print('Retornando JSON:', {'success': True, 'sale_id': sale.id, 'invoice_number': invoice_number, 'vuelto': vuelto})
@@ -457,10 +502,20 @@ def imprimir_factura(id):
 
     cliente = sale.customer
 
-    # Obtener movimientos de caja relacionados
-    movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+    # Obtener todos los movimientos de caja relacionados a la venta
+    all_movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
 
-    # Calcular total pagado desde movimientos
+    # Intentar usar los movimientos que representan pagos por método
+    payment_movimientos = [m for m in all_movimientos if getattr(m, 'payment_method', '') != 'venta' and getattr(m, 'type', '') == 'ingreso']
+
+    # Si no hay movimientos por método (compatibilidad hacia atrás), caer
+    # atrás a los ingresos disponibles (incluye el movimiento 'venta')
+    if payment_movimientos:
+        movimientos = payment_movimientos
+    else:
+        movimientos = [m for m in all_movimientos if getattr(m, 'type', '') == 'ingreso']
+
+    # Calcular total pagado desde los movimientos seleccionados
     total_pagado = sum([float(m.amount) for m in movimientos])
     vuelto = max(0, float(total_pagado) - float(sale.total))
 
@@ -479,7 +534,18 @@ def imprimir_factura(id):
     )
 
     config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
-    pdf = pdfkit.from_string(html, False, configuration=config)
+    # Opciones recomendadas para evitar errores de protocolo/recursos locales
+    options = {
+        '--enable-local-file-access': None,
+        '--no-stop-slow-scripts': None,
+        '--disable-smart-shrinking': None,
+        '--quiet': None,
+    }
+    try:
+        pdf = pdfkit.from_string(html, False, options=options, configuration=config)
+    except IOError as e:
+        # Re-raise con más contexto para facilitar debugging
+        raise IOError(f"wkhtmltopdf failed when rendering invoice {sale.id}: {e}") from e
 
     response = make_response(pdf)
     response.headers['Content-Type'] = 'application/pdf'
@@ -539,11 +605,21 @@ def purchases_list():
 @main_bp.route('/purchases/new', methods=['GET', 'POST'])
 @login_required
 def purchases_new():
+    print('[DEBUG] Ingresando a purchases_new')
+    # Buscar la caja abierta del usuario actual
+    cash_session = CashSession.query.filter_by(user_id=current_user.id, status='open').order_by(CashSession.opening_time.desc()).first()
+    print('[DEBUG] Caja abierta encontrada para movimiento:', cash_session)
+    # Si no hay caja abierta, no permitir crear compras (redirigir a apertura)
+    if not cash_session:
+        flash('No tienes una caja abierta. Abre la caja antes de registrar una compra.', 'warning')
+        return redirect(url_for('box.open_cash'))
     if request.method == 'POST':
         if not request.is_json:
             return jsonify({'error': 'La solicitud debe ser JSON'}), 400
         try:
+            print('[DEBUG] Datos recibidos:', request.get_json())
             data = request.get_json()
+            print('[DEBUG] Creando Purchase')
             purchase = Purchase(
                 invoice_number=data.get('invoice_number'),
                 supplier_id=data.get('supplier_id'),
@@ -552,13 +628,16 @@ def purchases_new():
             )
             db.session.add(purchase)
             db.session.flush()  # Necesario para obtener purchase.id
+            print('[DEBUG] Purchase creado con ID:', purchase.id)
 
             subtotal = Decimal('0')
             iva_5 = Decimal('0')
             iva_10 = Decimal('0')
 
             for item in data.get('items', []):
+                print('[DEBUG] Procesando item:', item)
                 product = Product.query.get(item['product_id'])
+                print('[DEBUG] Producto encontrado:', product)
                 if not product:
                     db.session.rollback()
                     return jsonify({'error': 'Producto no encontrado'}), 400
@@ -567,6 +646,7 @@ def purchases_new():
                 unit_price = Decimal(str(item['unit_price']))
                 item_subtotal = quantity * unit_price
 
+                print('[DEBUG] Creando PurchaseDetail para producto:', product.id)
                 detail = PurchaseDetail(
                     purchase_id=purchase.id,
                     product_id=product.id,
@@ -580,6 +660,7 @@ def purchases_new():
                 # ✅ Actualiza el producto
                 product.stock_current += quantity
                 product.cost_price = unit_price
+                print('[DEBUG] Stock y costo actualizados para producto:', product.id)
 
                 subtotal += item_subtotal
                 if product.iva_type == '5':
@@ -591,19 +672,29 @@ def purchases_new():
             purchase.iva_5 = iva_5
             purchase.iva_10 = iva_10
             purchase.total = subtotal  # El total es igual al subtotal porque el precio ya incluye IVA
+            print('[DEBUG] Totales de la compra:', subtotal, iva_5, iva_10)
 
-            # ✅ Guardar movimiento de caja
-            cash_movement = CashMovement(
-                type='egreso',
-                amount=purchase.total,
-                description=f'Compra - Factura {purchase.invoice_number}',
-                reference_type='purchase',
-                reference_id=purchase.id,
-                user_id=current_user.id
-            )
+            # Solo guardar movimiento de caja si pay_with_cash es True
+            pay_with_cash = data.get('pay_with_cash', True)
+            print('[DEBUG] Valor de pay_with_cash:', pay_with_cash)
+            if pay_with_cash:
+                print('[DEBUG] Creando CashMovement para la compra')
+                cash_movement = CashMovement(
+                    type='egreso',
+                    amount=purchase.total,
+                    description=f'Compra - Factura {purchase.invoice_number}',
+                    reference_type='purchase',
+                    reference_id=purchase.id,
+                    user_id=current_user.id,
+                    cash_session_id=cash_session.id if cash_session else None
+                )
+                db.session.add(cash_movement)
+                print('[DEBUG] CashMovement creado con cash_session_id:', cash_movement.cash_session_id)
+            else:
+                print('[DEBUG] No se crea CashMovement porque pay_with_cash es False')
 
-            db.session.add(cash_movement)
             db.session.commit()
+            print('[DEBUG] Compra y movimientos guardados')
 
             return jsonify({
                 'success': True,
@@ -611,6 +702,7 @@ def purchases_new():
                 'invoice_number': purchase.invoice_number
             })
         except Exception as err:
+            print('[ERROR] Error al registrar la compra:', err)
             db.session.rollback()
             return jsonify({'error': f'Error al registrar la compra: {str(err)}'}), 500
 
@@ -649,61 +741,89 @@ def search_products():
 @main_bp.route('/cash', methods=['GET', 'POST'])
 @login_required
 def cash_register():
-    today = datetime.now().date()
-    movements = CashMovement.query.filter(
-        CashMovement.movement_date >= today
-    ).order_by(CashMovement.movement_date.desc()).all()
+    print('[DEBUG] Entrando a cash_register')
 
-    # Calcular total de ventas del día (solo ventas completadas)
-    today_sales = Sale.query.filter(
-        Sale.sale_date >= today,
-        Sale.status == 'completed'
-    ).all()
-    ventas_total = sum(float(s.total) for s in today_sales)
-
-    # Calcular total de compras del día (solo compras completadas)
-    today_purchases = Purchase.query.filter(
-        Purchase.purchase_date >= today,
-        Purchase.status == 'completed'
-    ).all()
-    compras_total = sum(float(p.total) for p in today_purchases)
-
-    # Calcular total de vuelto entregado en ventas del día
-    total_vuelto = 0
-    for sale in today_sales:
-        movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
-        total_pagado = sum([float(m.amount) for m in movimientos])
-        vuelto = max(0, total_pagado - float(sale.total))
-        total_vuelto += vuelto
-
-    # Ajustar ingresos restando el vuelto entregado (convertir total_vuelto a Decimal)
+    # use UTC date to match box routes
+    today = datetime.utcnow().date()
     from decimal import Decimal
-    total_ingresos = sum(m.amount for m in movements if m.type == 'ingreso') - Decimal(str(total_vuelto))
-    total_egresos = sum(m.amount for m in movements if m.type == 'egreso')
-    balance = total_ingresos - total_egresos
+    # Buscar la caja abierta de hoy del usuario actual
+    session = CashSession.query.filter(
+        CashSession.user_id == current_user.id,
+        CashSession.status == 'open',
+        db.func.date(CashSession.opening_time) == today
+    ).first()
+    opening_amount = session.opening_amount if session else Decimal('0')
+    print('[DEBUG] Caja abierta:', session)
+
+    # Si no hay sesión abierta, y el usuario es cajero, redirigir a apertura para simplificar el flujo
+    if not session and getattr(current_user, 'role', None) and current_user.role.name in ('cajero', 'admin'):
+        flash('No tienes una caja abierta. Serás redirigido a apertura de caja.', 'info')
+        return redirect(url_for('box.open_cash'))
+    # Movimientos de la caja del día
+    movements = CashMovement.query.filter_by(cash_session_id=session.id).order_by(CashMovement.movement_date.desc()).all() if session else []
+
+    # Solo considerar movimientos que afectan caja chica para totales
+    movimientos_caja = [m for m in movements if getattr(m, 'cash_chica', True)]
+    print('[DEBUG] Movimientos encontrados:', movements)
+    # Calcular ingresos y egresos
+    total_ingresos = sum(m.amount or Decimal('0') for m in movimientos_caja if m.type == 'ingreso')
+    total_egresos = sum(m.amount or Decimal('0') for m in movimientos_caja if m.type == 'egreso')
+    balance = opening_amount + total_ingresos - total_egresos
+    print('[DEBUG] Ingresos:', total_ingresos, 'Egresos:', total_egresos, 'Balance:', balance)
+
+    # Calcular ventas_total solo con movimientos de caja tipo ingreso, referencia 'sale', sesión actual y cash_chica
+    # Pero para la vista queremos mostrar únicamente el movimiento agregado por la venta
+    # (payment_method == 'venta') — si no existe ese campo en registros antiguos, usar
+    # como fallback la descripción que comienza con 'Venta - Factura'.
+    ventas_movimientos = [
+        m for m in movimientos_caja
+        if m.type == 'ingreso' and m.reference_type == 'sale' and (
+            (getattr(m, 'payment_method', '') == 'venta') or 
+            ((getattr(m, 'description', '') or '').lower().startswith('venta - factura'))
+        )
+    ]
+    ventas_total = sum(float(m.amount) for m in ventas_movimientos)
+
+    # Solo sumar compras que generaron movimiento de caja (egreso, referencia purchase, sesión actual y cash_chica)
+    compras_movimientos = [m for m in movimientos_caja if m.type == 'egreso' and m.reference_type == 'purchase']
+    compras_total = sum(float(m.amount) for m in compras_movimientos)
+    print('[DEBUG] Compras total (solo pagadas con caja):', compras_total)
 
     form = CashMovementForm()
     if form.validate_on_submit():
+        print('[DEBUG] Valor de cash_chica recibido en formulario:', form.cash_chica.data)
+        # Asociar movimiento a la caja abierta
+        cash_session_id = session.id if session else None
         movement = CashMovement(
             type=form.type.data,
             amount=form.amount.data,
             description=form.description.data,
             reference_type='manual',
             user_id=current_user.id,
-            movement_date=datetime.now()
+            movement_date=datetime.now(),
+            cash_chica=form.cash_chica.data,
+            cash_session_id=cash_session_id
         )
         db.session.add(movement)
         db.session.commit()
         flash('Movimiento registrado exitosamente', 'success')
         return redirect(url_for('main.cash_register'))
 
+    # Otros ingresos: ingresos manuales (no ventas)
+    manual_ingresos = sum(float(m.amount) for m in movimientos_caja if m.type == 'ingreso' and m.reference_type == 'manual')
+    # Otros egresos: egresos manuales (no compras)
+    manual_egresos = sum(float(m.amount) for m in movimientos_caja if m.type == 'egreso' and m.reference_type == 'manual')
+
     return render_template('cash/register.html',
-                           movements=movements,
+                           movements=ventas_movimientos,
                            total_ingresos=total_ingresos,
                            total_egresos=total_egresos,
                            balance=balance,
                            ventas_total=ventas_total,
                            compras_total=compras_total,
+                           manual_ingresos=manual_ingresos,
+                           manual_egresos=manual_egresos,
+                           opening_amount=opening_amount,
                            form=form,
                            moment=datetime.now())
 
@@ -746,7 +866,7 @@ def admin_users():
 
 @main_bp.route('/admin/users/new', methods=['GET', 'POST'])
 @login_required
-def admin_users_newa():
+def admin_users_new():
     if not current_user.role or current_user.role.name != 'admin':
         abort(403)
     form = UserForm()
@@ -766,6 +886,29 @@ def admin_users_newa():
         flash('Usuario creado exitosamente', 'success')
         return redirect(url_for('main.admin_users'))
     return render_template('admin/user_form.html', form=form, title='Nuevo Usuario')
+
+
+@main_bp.route('/admin/users/<int:id>/edit', methods=['GET', 'POST'])
+@login_required
+def admin_users_edit(id):
+    if not current_user.role or current_user.role.name != 'admin':
+        abort(403)
+    user = User.query.get_or_404(id)
+    form = UserForm(obj=user)
+    if form.validate_on_submit():
+        user.username = form.username.data
+        user.email = form.email.data
+        user.first_name = form.first_name.data
+        user.last_name = form.last_name.data
+        user.role_id = form.role_id.data
+        user.is_active = form.is_active.data
+        if form.password.data:
+            user.set_password(form.password.data)
+        db.session.add(user)
+        db.session.commit()
+        flash('Usuario actualizado exitosamente', 'success')
+        return redirect(url_for('main.admin_users'))
+    return render_template('admin/user_form.html', form=form, title='Editar Usuario')
 
 # API
 @main_bp.route('/api/products/<int:id>')
@@ -1251,6 +1394,11 @@ def pay_order(order_id):
     data = request.get_json()
     sale = Sale.query.get_or_404(order_id)
 
+    # Verificar que exista una caja abierta para el usuario antes de cobrar
+    cash_session = CashSession.query.filter_by(user_id=current_user.id, status='open').order_by(CashSession.opening_time.desc()).first()
+    if not cash_session:
+        return jsonify({'success': False, 'error': 'No hay caja abierta. Abra la caja antes de cobrar.'}), 400
+
     if sale.status != 'pending':
         return jsonify({'success': False, 'error': 'El pedido ya fue cobrado o no está pendiente.'}), 400
 
@@ -1295,7 +1443,14 @@ def pay_order(order_id):
     db.session.commit()
 
     # Calcular vuelto REAL desde movimientos de caja (igual que imprimir.html)
-    movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+    # Excluir el movimiento agregado por la venta (payment_method='venta') para
+    # evitar doble conteo cuando también existen movimientos por método.
+    all_movimientos = CashMovement.query.filter_by(reference_type='sale', reference_id=sale.id).all()
+    payment_movimientos = [m for m in all_movimientos if getattr(m, 'payment_method', '') != 'venta' and getattr(m, 'type', '') == 'ingreso']
+    if payment_movimientos:
+        movimientos = payment_movimientos
+    else:
+        movimientos = [m for m in all_movimientos if getattr(m, 'type', '') == 'ingreso']
     total_pagado = sum([float(m.amount) for m in movimientos])
     vuelto = max(0, total_pagado - float(sale.total))
 
@@ -1331,6 +1486,11 @@ def order_delete(order_id):
 @role_required('cajero')
 def order_charge(order_id):
     order = Order.query.get_or_404(order_id)
+    # Verificar que exista una caja abierta para el usuario antes de permitir cobrar
+    cash_session = CashSession.query.filter_by(user_id=current_user.id, status='open').order_by(CashSession.opening_time.desc()).first()
+    if not cash_session:
+        flash('No tienes una caja abierta. Por favor realiza la apertura de caja antes de cobrar pedidos.', 'warning')
+        return redirect(url_for('box.open_cash'))
     customer = order.customer
     # Preparar datos del cliente
     prefill_customer = {
@@ -1421,3 +1581,47 @@ def rg90_download(filename):
     from flask import current_app
     carpeta = os.path.join(current_app.root_path, 'static', 'rg90')
     return send_from_directory(carpeta, filename, as_attachment=True)
+
+# --- Reporte de Arqueo de Caja ---
+@main_bp.route('/reports/arqueo_caja', methods=['GET'])
+@login_required
+def reports_arqueo_caja():
+    if not (current_user.role and current_user.role.name == 'admin'):
+        abort(403)
+    fecha_desde = request.args.get('fecha_desde')
+    fecha_hasta = request.args.get('fecha_hasta')
+    arqueos = []
+    if fecha_desde and fecha_hasta:
+        try:
+            dt_desde = datetime.strptime(fecha_desde, '%Y-%m-%d')
+            dt_hasta = datetime.strptime(fecha_hasta, '%Y-%m-%d') + timedelta(days=1)
+            arqueos = CashSession.query.filter(
+                CashSession.closing_time >= dt_desde,
+                CashSession.closing_time < dt_hasta
+            ).order_by(CashSession.closing_time.desc()).all()
+        except Exception as e:
+            flash('Fechas inválidas o error en la consulta', 'danger')
+    return render_template('reports/arqueo_resultados.html', arqueos=arqueos, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta)
+
+@main_bp.route('/reports/arqueo_caja/pdf', methods=['GET'])
+@login_required
+def exportar_arqueo_caja_pdf():
+    if not (current_user.role and current_user.role.name == 'admin'):
+        abort(403)
+    fecha_desde = request.args.get('fecha_desde')
+    fecha_hasta = request.args.get('fecha_hasta')
+    arqueos = []
+    if fecha_desde and fecha_hasta:
+        try:
+            dt_desde = datetime.strptime(fecha_desde, '%Y-%m-%d')
+            dt_hasta = datetime.strptime(fecha_hasta, '%Y-%m-%d') + timedelta(days=1)
+            arqueos = CashSession.query.filter(
+                CashSession.closing_time >= dt_desde,
+                CashSession.closing_time < dt_hasta
+            ).order_by(CashSession.closing_time.desc()).all()
+        except Exception as e:
+            arqueos = []
+    html = render_template('reports/arqueo_resultados.html', arqueos=arqueos, fecha_desde=fecha_desde, fecha_hasta=fecha_hasta, pdf=True, now=datetime.now)
+    config = pdfkit.configuration(wkhtmltopdf=WKHTMLTOPDF_PATH)
+    pdf = pdfkit.from_string(html, False, configuration=config)
+    return send_file(BytesIO(pdf), mimetype='application/pdf', download_name='reporte_arqueo_caja.pdf')

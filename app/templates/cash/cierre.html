@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container mt-4">
+    <h2>Cierre y Arqueo de Caja</h2>
+    <form method="POST">
+        {% if session %}
+        <input type="hidden" name="session_id" value="{{ session.id }}">
+        <div class="mb-3">
+            <label class="form-label">Monto inicial</label>
+            <p class="form-control-plaintext">{{ session.opening_amount|default(0)|guaranies }}</p>
+        </div>
+        {% endif %}
+        <div class="mb-3">
+            <label for="total_caja" class="form-label">Total en caja</label>
+            <input type="number" step="0.01" min="0" class="form-control" id="total_caja" name="total_caja" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Cerrar y Arquear Caja</button>
+    </form>
+</div>
+{% endblock %}

@@ -1,3 +1,22 @@
+// --- Arqueo de Caja: Exportar PDF ---
+document.addEventListener('DOMContentLoaded', function() {
+  const formArqueoCaja = document.getElementById('formArqueoCaja');
+  const btnExportarArqueoPDF = document.getElementById('btnExportarArqueoPDF');
+  if (formArqueoCaja && btnExportarArqueoPDF) {
+    btnExportarArqueoPDF.addEventListener('click', function(e) {
+      const desde = formArqueoCaja.fecha_desde.value;
+      const hasta = formArqueoCaja.fecha_hasta.value;
+      if (!desde || !hasta) {
+        alert('Por favor ingrese ambas fechas para exportar el PDF.');
+        e.preventDefault();
+        return;
+      }
+      // Construir la URL para exportar el PDF
+      const url = `/reports/arqueo_caja/pdf?fecha_desde=${desde}&fecha_hasta=${hasta}`;
+      btnExportarArqueoPDF.setAttribute('href', url);
+    });
+  }
+});
 document.addEventListener('DOMContentLoaded', function() {
   // Validar formularios antes de enviar
   

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container mt-4 text-center">
+    <h2>Descargando cierre de caja...</h2>
+    <p>En breve serás redirigido a la apertura de caja.</p>
+</div>
+<script>
+    // Descargar el PDF automáticamente
+    window.onload = function() {
+        const link = document.createElement('a');
+        link.href = "{{ url_for('box.cash_pdf', session_id=session_id) }}";
+        link.download = '';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        // Redirigir después de 2 segundos
+        setTimeout(function() {
+            window.location.href = "{{ url_for('box.open_cash') }}";
+        }, 2000);
+    };
+</script>
+{% endblock %}

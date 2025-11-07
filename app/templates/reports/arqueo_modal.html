@@ -1,0 +1,33 @@
+<div class="modal fade" id="modalArqueoCaja" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fas fa-balance-scale me-2"></i>Reporte de Arqueo de Caja</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="formArqueoCaja" method="get" action="{{ url_for('main.reports_arqueo_caja') }}">
+        <div class="modal-body">
+          <div class="row mb-3">
+            <div class="col-md-6">
+              <label for="fecha_desde" class="form-label">Desde</label>
+              <input type="date" class="form-control" name="fecha_desde" id="fecha_desde" required>
+            </div>
+            <div class="col-md-6">
+              <label for="fecha_hasta" class="form-label">Hasta</label>
+              <input type="date" class="form-control" name="fecha_hasta" id="fecha_hasta" required>
+            </div>
+          </div>
+          <div id="arqueoResultados">
+            <!-- Aquí se mostrarán los resultados del arqueo -->
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary"><i class="fas fa-search me-2"></i>Consultar</button>
+          <a href="#" id="btnExportarArqueoPDF" class="btn btn-danger ms-2" target="_blank">
+            <i class="fas fa-file-pdf me-2"></i>Exportar PDF
+          </a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

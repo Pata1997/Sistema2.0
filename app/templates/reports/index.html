@@ -97,6 +97,15 @@
                         </div>
                         <p class="mb-1">Análisis de compras y proveedores.</p>
                     </a>
+
+                    {% if current_user.role and current_user.role.name == 'admin' %}
+                    <a href="#" class="list-group-item list-group-item-action" id="btnArqueoCaja" data-bs-toggle="modal" data-bs-target="#modalArqueoCaja">
+                        <div class="d-flex w-100 justify-content-between">
+                            <h6 class="mb-1"><i class="fas fa-balance-scale me-2"></i>REPORTE DE ARQUEO</h6>
+                        </div>
+                        <p class="mb-1">Consulta y visualización de arqueos de caja por fecha.</p>
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -135,6 +144,7 @@
 {% include 'reports/flujo_caja_modal.html' %}
 {% include 'reports/rentabilidad_modal.html' %}
 {% include 'reports/compras_proveedor_modal.html' %}
+{% include 'reports/arqueo_modal.html' %}
 
 <!-- Modal Exportar Ventas RG90 -->
 <div class="modal fade" id="modalExportarVentasRG90" tabindex="-1">

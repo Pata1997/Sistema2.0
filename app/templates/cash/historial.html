@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container mt-4">
+    <h2>Historial de Cajas</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Apertura</th>
+                <th>Cierre</th>
+                <th>Monto Inicial</th>
+                <th>Monto Final</th>
+                <th>Esperado</th>
+                <th>Diferencia</th>
+                <th>Estado</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for s in sessions %}
+            <tr>
+                <td>{{ s.opening_time.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>{% if s.closing_time %}{{ s.closing_time.strftime('%d/%m/%Y %H:%M') }}{% else %}-{% endif %}</td>
+                <td>{{ s.opening_amount }}</td>
+                <td>{{ s.closing_amount or '-' }}</td>
+                <td>{{ s.expected_amount or '-' }}</td>
+                <td>{{ s.difference or '-' }}</td>
+                <td>{{ s.status }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

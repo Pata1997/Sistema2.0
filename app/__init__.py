@@ -43,8 +43,10 @@ def create_app():
     # Importar modelos y rutas para que se registren
     from app import models
     from app.routes import main_bp  # Ajustar según el nombre de tu blueprint
+    from app.box_routes import box_bp
 
     app.register_blueprint(main_bp)
+    app.register_blueprint(box_bp)
 
     # Configuración login_manager
     login_manager.login_view = 'main.login'  # nombre del endpoint con blueprint

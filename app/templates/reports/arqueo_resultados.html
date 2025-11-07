@@ -1,0 +1,112 @@
+{% if pdf %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Reporte de Arqueo de Caja</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 30px; }
+    h2 { color: #2c3e50; text-align: center; margin-bottom: 10px; }
+    .subtitulo { text-align: center; color: #555; margin-bottom: 25px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    th, td { border: 1px solid #bbb; padding: 7px 5px; text-align: center; }
+    th { background: #e3eafc; color: #222; font-size: 1.05em; }
+    tr:nth-child(even) { background: #f7fafd; }
+    tr:nth-child(odd) { background: #fff; }
+    .resumen { margin-top: 20px; font-size: 1.05em; }
+    .resumen strong { color: #2c3e50; }
+    .footer { text-align: center; color: #888; font-size: 0.9em; margin-top: 30px; }
+  </style>
+</head>
+<body>
+  <h2>REPORTE DE ARQUEO DE CAJA</h2>
+  <div class="subtitulo">
+    Desde: {{ fecha_desde or '-' }} &nbsp; | &nbsp; Hasta: {{ fecha_hasta or '-' }}
+  </div>
+  {% if arqueos %}
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha Cierre</th>
+          <th>Cajero</th>
+          <th>Monto Inicial</th>
+          <th>Total Esperado</th>
+          <th>Total Físico</th>
+          <th>Diferencia</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set total_inicial = 0 %}
+        {% set total_esperado = 0 %}
+        {% set total_fisico = 0 %}
+        {% set total_diferencia = 0 %}
+        {% for a in arqueos %}
+        <tr>
+          <td>{{ a.closing_time.strftime('%d/%m/%Y %H:%M') if a.closing_time else '-' }}</td>
+          <td>{{ a.user.first_name }} {{ a.user.last_name }}</td>
+          <td>{{ a.opening_amount|guaranies }}</td>
+          <td>{{ a.expected_amount|guaranies }}</td>
+          <td>{{ a.closing_amount|guaranies }}</td>
+          <td>{{ a.difference|guaranies }}</td>
+        </tr>
+        {% set total_inicial = total_inicial + (a.opening_amount or 0) %}
+        {% set total_esperado = total_esperado + (a.expected_amount or 0) %}
+        {% set total_fisico = total_fisico + (a.closing_amount or 0) %}
+        {% set total_diferencia = total_diferencia + (a.difference or 0) %}
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr style="background:#d0e2ff;font-weight:bold;">
+          <td colspan="2">Totales</td>
+          <td>{{ total_inicial|guaranies }}</td>
+          <td>{{ total_esperado|guaranies }}</td>
+          <td>{{ total_fisico|guaranies }}</td>
+          <td>{{ total_diferencia|guaranies }}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="resumen">
+      <strong>Total de arqueos:</strong> {{ arqueos|length }}<br>
+      <strong>Fecha de generación:</strong> {{ now().strftime('%d/%m/%Y %H:%M') }}
+    </div>
+  {% else %}
+    <div class="alert alert-info">No se encontraron arqueos en el rango seleccionado.</div>
+  {% endif %}
+  <div class="footer">Ferretería - Sistema de Gestión de Caja</div>
+</body>
+</html>
+{% else %}
+<!-- Vista web normal -->
+<div class="mt-3">
+  {% if arqueos %}
+    <div class="table-responsive">
+      <table class="table table-bordered table-striped">
+        <thead class="table-light">
+          <tr>
+            <th>Fecha Cierre</th>
+            <th>Cajero</th>
+            <th>Monto Inicial</th>
+            <th>Total Esperado</th>
+            <th>Total Físico</th>
+            <th>Diferencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in arqueos %}
+          <tr>
+            <td>{{ a.closing_time.strftime('%d/%m/%Y %H:%M') if a.closing_time else '-' }}</td>
+            <td>{{ a.user.first_name }} {{ a.user.last_name }}</td>
+            <td>{{ a.opening_amount|guaranies }}</td>
+            <td>{{ a.expected_amount|guaranies }}</td>
+            <td>{{ a.closing_amount|guaranies }}</td>
+            <td>{{ a.difference|guaranies }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="alert alert-info">No se encontraron arqueos en el rango seleccionado.</div>
+  {% endif %}
+</div>
+{% endif %}

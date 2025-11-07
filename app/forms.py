@@ -126,3 +126,4 @@ class CashMovementForm(FlaskForm):
     ], validators=[DataRequired()])
     amount = DecimalField('Monto', validators=[DataRequired(), NumberRange(min=0)], places=2)
     description = StringField('Descripción', validators=[DataRequired(), Length(max=200)])
+    cash_chica = BooleanField('Descontar de Caja (Caja Chica)', default=True)

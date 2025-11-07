@@ -51,9 +51,9 @@
                             <td><code>{{ sale.invoice_number }}</code></td>
                             <td>{{ sale.sale_date.strftime('%d/%m/%Y %H:%M') }}</td>
                             <td>{{ sale.customer.name if sale.customer else 'Cliente Ocasional' }}</td>
-                            <td>{{ sale.subtotal|currency }}</td>
+                            <td>{{ sale.subtotal|guaranies }}</td>
                             <td>{{ (sale.iva_5 + sale.iva_10)|currency }}</td>
-                            <td><strong>{{ sale.total|currency }}</strong></td>
+                            <td><strong>{{ sale.total|guaranies }}</strong></td>
                             <td>
                                 <span class="badge bg-info">{{ sale.payment_method.title() }}</span>
                             </td>
@@ -75,7 +75,7 @@
                 <div class="col-md-6 offset-md-6">
                     <div class="card bg-light">
                         <div class="card-body text-end">
-                            <h6>Total del Período: <strong>{{ total_sales|currency }}</strong></h6>
+                            <h6>Total del Período: <strong>{{ total_sales|guaranies }}</strong></h6>
                         </div>
                     </div>
                 </div>

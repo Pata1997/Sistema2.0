@@ -112,11 +112,15 @@ function initializePurchaseForm() {
             iva: p.iva
         }));
 
+        // Obtener el valor del checkbox 'Pagar con Caja'
+        const payWithCash = document.getElementById('payWithCash').checked;
+
         const data = {
             invoice_number: document.getElementById('invoiceNumber').value,
             supplier_id: supplierIdInput.value,
             notes: document.getElementById('notes').value,
-            items: items
+            items: items,
+            pay_with_cash: payWithCash
         };
 
         if (!data.invoice_number || !data.supplier_id || items.length === 0) {

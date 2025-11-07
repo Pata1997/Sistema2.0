@@ -15,7 +15,7 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <h4>{{ total_ingresos|currency }}</h4>
+                        <h4>{{ total_ingresos|guaranies }}</h4>
                         <p class="mb-0">Ingresos</p>
                     </div>
                     <i class="fas fa-arrow-up fa-2x"></i>
@@ -29,7 +29,7 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <h4>{{ total_egresos|currency }}</h4>
+                        <h4>{{ total_egresos|guaranies }}</h4>
                         <p class="mb-0">Egresos</p>
                     </div>
                     <i class="fas fa-arrow-down fa-2x"></i>
@@ -43,7 +43,7 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
-                        <h4>{{ balance|currency }}</h4>
+                        <h4>{{ balance|guaranies }}</h4>
                         <p class="mb-0">Balance</p>
                     </div>
                     <i class="fas fa-balance-scale fa-2x"></i>
@@ -73,9 +73,13 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5><i class="fas fa-list me-2"></i>Movimientos del Día</h5>
-                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#newMovementModal">
-                    <i class="fas fa-plus me-1"></i>Nuevo Movimiento
-                </button>
+                {% if session %}
+                <a href="{{ url_for('box.close_cash', session_id=session.id) }}" class="btn btn-danger btn-sm">
+                {% else %}
+                <a href="{{ url_for('box.close_cash') }}" class="btn btn-danger btn-sm">
+                {% endif %}
+                    <i class="fas fa-lock me-1"></i>Cierre de Caja
+                </a>
             </div>
             <div class="card-body">
                 {% if movements %}
@@ -116,9 +120,9 @@
                                     <td>{{ movement.description }}</td>
                                     <td>
                                         {% if movement.type == 'ingreso' %}
-                                            <span class="text-success fw-bold">+{{ movement.amount|currency }}</span>
+                                            <span class="text-success fw-bold">+{{ movement.amount|guaranies }}</span>
                                         {% else %}
-                                            <span class="text-danger fw-bold">-{{ movement.amount|currency }}</span>
+                                            <span class="text-danger fw-bold">-{{ movement.amount|guaranies }}</span>
                                         {% endif %}
                                     </td>
                                     <td>{{ movement.user.first_name }}</td>
@@ -148,19 +152,19 @@
                 {# Usar los totales reales pasados desde el backend #}
                 <div class="row mb-2">
                     <div class="col-8">Ventas:</div>
-                    <div class="col-4 text-end text-success">{{ ventas_total|currency }}</div>
+                    <div class="col-4 text-end text-success">{{ ventas_total|guaranies }}</div>
                 </div>
                 <div class="row mb-2">
                     <div class="col-8">Compras:</div>
-                    <div class="col-4 text-end text-danger">{{ compras_total|currency }}</div>
+                    <div class="col-4 text-end text-danger">{{ compras_total|guaranies }}</div>
                 </div>
                 <div class="row mb-2">
                     <div class="col-8">Otros Ingresos:</div>
-                    <div class="col-4 text-end text-success">{{ manual_ingresos|default(0)|currency }}</div>
+                    <div class="col-4 text-end text-success">{{ manual_ingresos|default(0)|guaranies }}</div>
                 </div>
                 <div class="row mb-2">
                     <div class="col-8">Otros Egresos:</div>
-                    <div class="col-4 text-end text-danger">{{ manual_egresos|default(0)|currency }}</div>
+                    <div class="col-4 text-end text-danger">{{ manual_egresos|default(0)|guaranies }}</div>
                 </div>
             </div>
         </div>
@@ -241,15 +245,19 @@
             {% endif %}
           </div>
           <div class="mb-3">
-            {{ form.description.label(class="form-label") }}
-            {{ form.description(class="form-control", placeholder="Describe el motivo del movimiento") }}
-            {% if form.description.errors %}
-              <div class="text-danger">
-                {% for error in form.description.errors %}
-                  <small>{{ error }}</small>
-                {% endfor %}
-              </div>
-            {% endif %}
+                        {{ form.description.label(class="form-label") }}
+                        {{ form.description(class="form-control", placeholder="Describe el motivo del movimiento") }}
+                        {% if form.description.errors %}
+                            <div class="text-danger">
+                                {% for error in form.description.errors %}
+                                    <small>{{ error }}</small>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+                    </div>
+                    <div class="form-check mb-3">
+                        {{ form.cash_chica(class="form-check-input") }}
+                        {{ form.cash_chica.label(class="form-check-label") }}
           </div>
         </div>
         <div class="modal-footer">

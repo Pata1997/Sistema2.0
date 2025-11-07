@@ -58,8 +58,8 @@ Hasta: {{ empresa.timbrado_vigencia_hasta.strftime('%Y-%m-%d') }}</p>
         <tr>
             <td>{{ detalle.product.name }}</td>
             <td class="right">{{ detalle.quantity }}</td>
-            <td class="right">{{ "{:,.0f}".format(detalle.unit_price) }}</td>
-            <td class="right">{{ "{:,.0f}".format(detalle.quantity * detalle.unit_price) }}</td>
+            <td class="right">{{ detalle.unit_price|guaranies }}</td>
+            <td class="right">{{ (detalle.quantity * detalle.unit_price)|guaranies }}</td>
         </tr>
         {% endfor %}
     </tbody>
@@ -67,28 +67,28 @@ Hasta: {{ empresa.timbrado_vigencia_hasta.strftime('%Y-%m-%d') }}</p>
 
 <div class="separador"></div>
 
-<p>Sub Total.............Gs.: {{ "{:,.0f}".format(factura.total) }}</p>
+<p>Sub Total.............{{ factura.total|guaranies }}</p>
 <p>Exentos...............Gs.: {{ "{:,.0f}".format(iva_exento or 0) }}</p>
 <p>Gravadas 5%...........Gs.: {{ "{:,.0f}".format((iva_5 or 0) * 21) }}</p>
 <p>Gravadas 10%..........Gs.: {{ "{:,.0f}".format((iva_10 or 0) * 11) }}</p>
-<p>TOTAL: Gs. {{ "{:,.0f}".format(factura.total) }}</p>
-<p>Pagado: Gs. {{ "{:,.0f}".format(total_pagado) }}</p>
+<p>TOTAL: {{ factura.total|guaranies }}</p>
+<p>Pagado: {{ total_pagado|guaranies }}</p>
 <p>Vuelto: Gs. {{ "{:,.0f}".format(vuelto) }}</p>
 
 <p>I.V.A. 5% Gs.: {{ "{:,.0f}".format(iva_5 or 0) }}</p>
 <p>I.V.A. 10% Gs.: {{ "{:,.0f}".format(iva_10 or 0) }}</p>
-<p>Total IVA: Gs.: {{ "{:,.0f}".format((iva_5 or 0) + (iva_10 or 0)) }}</p>
+<p>Total IVA: {{ ((iva_5 or 0) + (iva_10 or 0))|guaranies }}</p>
 
 <div class="separador"></div>
 
 <p>Forma(s) de Pago(s)</p>
 {% for m in movimientos %}
     {% if 'efectivo' in m.description.lower() %}
-        <p>- Efectivo: {{ "{:,.0f}".format(m.amount) }} Gs.</p>
+    <p>- Efectivo: {{ m.amount|guaranies }}</p>
     {% elif 'tarjeta' in m.description.lower() %}
-        <p>- Tarjeta: {{ "{:,.0f}".format(m.amount) }} Gs.</p>
+    <p>- Tarjeta: {{ m.amount|guaranies }}</p>
     {% elif 'transferencia' in m.description.lower() %}
-        <p>- Transferencia: {{ "{:,.0f}".format(m.amount) }} Gs.</p>
+    <p>- Transferencia: {{ m.amount|guaranies }}</p>
     {% endif %}
 {% endfor %}
 

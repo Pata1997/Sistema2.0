@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container mt-4">
+    <h2>Estado de Caja</h2>
+    {% if session %}
+    <p><strong>Monto inicial:</strong> {{ session.opening_amount|guaranies }}</p>
+        <p><strong>Estado:</strong> {{ session.status }}</p>
+        <div class="row mb-3">
+            <div class="col">
+                <strong>Ingresos</strong><br>
+                {{ ingresos|guaranies }}
+            </div>
+            <div class="col">
+                <strong>Egresos</strong><br>
+                {{ egresos|guaranies }}
+            </div>
+            <div class="col">
+                <strong>Balance</strong><br>
+                {{ balance|guaranies }}
+            </div>
+        </div>
+        <h4>Movimientos</h4>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Tipo</th>
+                    <th>Monto</th>
+                    <th>Descripción</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in movements %}
+                <tr>
+                    <td>{{ m.movement_date.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td>{{ m.type }}</td>
+                    <td>{{ m.amount|guaranies }}</td>
+                    <td>{{ m.description }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <!-- Botón para cierre de caja o PDF si está cerrada -->
+        {% if session.status == 'open' %}
+            <a href="{{ url_for('box.close_cash') }}" class="btn btn-danger mt-3">Cierre de Caja</a>
+        {% elif session.status == 'closed' %}
+            <a href="{{ url_for('box.cash_pdf', session_id=session.id) }}" class="btn btn-primary mt-3">Descargar PDF de Cierre</a>
+        {% endif %}
+    {% else %}
+        <p>No tienes una caja abierta actualmente.</p>
+        <!-- Botón para apertura de caja -->
+        <a href="{{ url_for('box.open_cash') }}" class="btn btn-success mt-3">Apertura de Caja</a>
+    {% endif %}
+</div>
+{% endblock %}
